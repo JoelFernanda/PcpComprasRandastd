@@ -6563,6 +6563,7 @@ function renderRecebimentoLista() {
           </div>
           <div style="display:flex; gap:15px; align-items:center; font-size:13px; color:var(--text); font-weight:600;">
             <span><svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round;vertical-align: -3px; flex-shrink: 0;"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> ${escapeHTML(p.cliente)}</span>
+            <span><b>Fornecedor do pedido:</b> ${escapeHTML(p.fornecedor || 'Não informado')}</span>
             <span style="color:var(--muted); font-weight:400; font-size:12px;">(${tipos})</span>
           </div>
           ${nfInfoHtml}
