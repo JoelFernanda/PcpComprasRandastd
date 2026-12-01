@@ -288,6 +288,29 @@ test('campos opcionais aceitam ausência e recusam tipos, nulos, tamanhos e valo
   await assertFails(setDoc(path('recebimentos',911),item({nf:'N',fornecedor:'F',numPedido:'P',senha:'segredo-ficticio'})));
 });
 
+test('diagnóstico: a candidata ainda permite apagar linha sem atualizar pai', async () => {
+  const db=signed(RECEBIMENTO);
+  const id=n=>`d_${String(n).padStart(32,'0')}`;
+  const pairs=[
+    ['importacoes','importacao_linhas',{mes:'2026-12',data:'2026-12-01'}, {cliente:'C',codigo:'S',descricao:'D',saldo:1,saidas:0}],
+    ['pedidos','pedido_linhas',validOrder(),{codigo:'S',descricao:'D',qtdPedida:1,qtdEntregue:0}],
+    ['recebimentos','recebimento_linhas',{nf:'N',fornecedor:'F',numPedido:'P'}, {codigo:'S',qtd:1,vUnit:1,vTotal:1,pIcms:0,vIcms:0,pIpi:0,vIpi:0}]
+  ];
+  let n=1000;
+  for(const [pc,lc,payload,line] of pairs){
+    const parent=id(n++), child=id(n++);
+    const pref=doc(db,`dados_negocio/${pc}/items/${parent}`);
+    const lref=doc(db,`dados_negocio/${lc}/items/${child}`);
+    const batch=writeBatch(db);
+    batch.set(pref,item(payload)); batch.set(lref,item({...line,parentId:parent}));
+    await assertSucceeds(batch.commit());
+    // A aceitação é uma LACUNA diagnosticada; não significa comportamento desejado.
+    await assertSucceeds(deleteDoc(lref));
+    assert.equal((await getDoc(pref)).data().version,1);
+    assert.equal((await getDoc(lref)).exists(),false);
+  }
+});
+
 test('controle otimista só aceita incremento de versão e timestamp do servidor', async () => {
   const db = signed(RECEBIMENTO), ref = doc(db, `dados_negocio/pedidos/items/${ID}`);
   await assertSucceeds(setDoc(ref, item(validOrder())));
