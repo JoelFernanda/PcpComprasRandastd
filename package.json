@@ -1,0 +1,16 @@
+{
+  "name": "pcp-compras-randstad-firestore-rules-ci",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Testes isolados das Rules do PCP & Compras Randstad no Firebase Emulator via CI; nunca implantar.",
+  "engines": {"node": ">=20"},
+  "scripts": {
+    "test:rules": "node --test firestore-rules.test.cjs",
+    "test:rules:emulator": "firebase emulators:exec --only firestore --project demo-pcp-compras-randstad \"npm run test:rules\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "4.0.1",
+    "firebase": "11.10.0",
+    "firebase-tools": "14.7.0"
+  }
+}

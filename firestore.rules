@@ -1,0 +1,78 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function autenticado() {
+      return request.auth != null;
+    }
+
+    function perfilAtivo() {
+      return autenticado()
+        && exists(/databases/$(database)/documents/perfis/$(request.auth.uid))
+        && get(/databases/$(database)/documents/perfis/$(request.auth.uid)).data.ativo == true;
+    }
+
+    function eAdminAtivo() {
+      return perfilAtivo()
+        && get(/databases/$(database)/documents/perfis/$(request.auth.uid)).data.perfil == 'admin';
+    }
+
+    function perfilValido(d) {
+      return d.keys().hasOnly(['nome', 'email', 'perfil', 'ativo'])
+        && d.keys().hasAll(['nome', 'email', 'perfil', 'ativo'])
+        && d.nome is string && d.nome.size() > 0 && d.nome.size() <= 120
+        && d.email is string && d.email.size() > 3 && d.email.size() <= 254
+        && d.perfil in ['admin', 'recebimento', 'compras', 'diretoria']
+        && d.ativo is bool;
+    }
+
+    function colecaoPermitida(nome) {
+      return nome in ['importacoes', 'pedidos', 'recebimentos', 'fornecedores', 'produtos',
+        'sla_fornecedor_produto', 'notificacoes', 'pagamentos_status', 'vencimentos_custom'];
+    }
+
+    function itemValido(d) {
+      return d.keys().hasOnly(['payload', 'ordem', 'version', 'schemaVersion', 'updatedBy', 'updatedAt'])
+        && d.keys().hasAll(['payload', 'ordem', 'version', 'schemaVersion', 'updatedBy', 'updatedAt'])
+        && d.payload is map
+        && !d.payload.keys().hasAny(['usuarios', 'users', 'senha', 'password', 'chaveMestra', 'apiKey', 'privateKey', 'token', 'credentials', '_syncId', '_syncMeta'])
+        && ((d.ordem is int) || (d.ordem is float) || (d.ordem is string && d.ordem.size() <= 160))
+        && d.version is int && d.version >= 1
+        && d.schemaVersion == 1
+        && d.updatedBy == request.auth.uid
+        && d.updatedAt == request.time;
+    }
+
+    // Apenas usuários autenticados podem ler o próprio perfil; Admin gerencia os demais.
+    // Mudança/exclusão do próprio perfil fica proibida para não se auto-promover nem se auto-remover.
+    match /perfis/{uid} {
+      allow get: if autenticado() && (uid == request.auth.uid || eAdminAtivo());
+      allow list: if eAdminAtivo();
+      allow create: if eAdminAtivo() && uid != request.auth.uid && perfilValido(request.resource.data);
+      allow update: if eAdminAtivo() && uid != request.auth.uid && perfilValido(request.resource.data);
+      allow delete: if eAdminAtivo() && uid != request.auth.uid;
+    }
+
+    // O formato antigo contém o estado inteiro, usuários e chave mestra: mantê-lo fechado.
+    match /pcp_compras_randstad/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Conforme a decisão de Joel, todo perfil ativo pode ler, criar, corrigir e excluir
+    // qualquer documento de negócio permitido. Controle de versão otimista no cliente.
+    match /dados_negocio/{colecao}/items/{docId} {
+      allow read: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && perfilAtivo();
+      allow create: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && perfilAtivo()
+        && request.resource.data.version == 1
+        && itemValido(request.resource.data);
+      allow update: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && perfilAtivo()
+        && request.resource.data.version == resource.data.version + 1
+        && itemValido(request.resource.data);
+      allow delete: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && perfilAtivo();
+    }
+
+    // Qualquer outro caminho continua fechado.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
