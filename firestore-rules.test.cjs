@@ -86,7 +86,7 @@ test('campos tipados de outras coleções também rejeitam mapas e listas', asyn
   await assertFails(setDoc(doc(db, `dados_negocio/vencimentos_custom/items/d_00000000000000000000000000000004`), item({key:'d_00000000000000000000000000000001_p1',value:['2026-12-01']})));
 });
 
-test('payloads planos mínimos das nove coleções são aceitos', async () => {
+test('payloads planos mínimos das doze coleções são aceitos', async () => {
   const db = signed(RECEBIMENTO);
   const rows = [
     ['importacoes', {mes:'2026-12',data:'2026-12-01'}],
@@ -96,6 +96,9 @@ test('payloads planos mínimos das nove coleções são aceitos', async () => {
     ['produtos', {cliente:'C',codigo:'SKU-1',descricao:'Item'}],
     ['sla_fornecedor_produto', {fornecedor:'Fornecedor sintético',codigo:'SKU-1'}],
     ['notificacoes', {id:'n-1',tipo:'info',titulo:'Teste',mensagem:'Sintética'}],
+    ['importacao_linhas', {parentId:'d_00000000000000000000000000000001',cliente:'C',codigo:'SKU-I',descricao:'Item importado',saldo:null,saidas:0}],
+    ['pedido_linhas', {parentId:'d_00000000000000000000000000000001',codigo:'SKU-P',descricao:'Item pedido',qtdPedida:2,qtdEntregue:0}],
+    ['recebimento_linhas', {parentId:'d_00000000000000000000000000000001',codigo:'SKU-R',qtd:1,vUnit:10,vTotal:10,pIcms:0,vIcms:0,pIpi:0,vIpi:0}],
     ['pagamentos_status', {key:'d_00000000000000000000000000000001_p60',value:true}],
     ['vencimentos_custom', {key:'d_00000000000000000000000000000001_p1',value:'2026-12-31'}]
   ];
@@ -105,7 +108,7 @@ test('payloads planos mínimos das nove coleções são aceitos', async () => {
   }
 });
 
-test('nenhum campo permitido nas nove coleções aceita objeto ou lista como valor', async () => {
+test('nenhum campo permitido nas doze coleções aceita objeto ou lista como valor', async () => {
   const db=signed(RECEBIMENTO);
   const cases=[
     ['importacoes',{mes:'2026-12',data:'2026-12-01'}],
@@ -115,6 +118,9 @@ test('nenhum campo permitido nas nove coleções aceita objeto ou lista como val
     ['produtos',{cliente:'C',codigo:'S',descricao:'D',categoria:'Cat',prazoFabricacao:1,prazoEntrega:2,unidade:'UN'}],
     ['sla_fornecedor_produto',{fornecedor:'F',codigo:'S',descricao:'D',prazoFabricacao:1,prazoEntrega:2}],
     ['notificacoes',{id:'N',tipo:'info',titulo:'T',mensagem:'M',aba:'pedidos',criadoEm:'2026-12-01'}],
+    ['importacao_linhas',{parentId:'d_00000000000000000000000000000001',cliente:'C',codigo:'S',descricao:'D',saldo:1,saidas:0}],
+    ['pedido_linhas',{parentId:'d_00000000000000000000000000000001',codigo:'S',descricao:'D',qtdPedida:1,qtdEntregue:0}],
+    ['recebimento_linhas',{parentId:'d_00000000000000000000000000000001',codigo:'S',qtd:1,vUnit:1,vTotal:1,pIcms:0,vIcms:0,pIpi:0,vIpi:0}],
     ['pagamentos_status',{key:'d_00000000000000000000000000000001_p1',value:true}],
     ['vencimentos_custom',{key:'d_00000000000000000000000000000001_p1',value:'2026-12-31'}]
   ];
@@ -128,6 +134,14 @@ test('nenhum campo permitido nas nove coleções aceita objeto ou lista como val
       }
     }
   }
+});
+
+test('linhas filhas exigem IDs de pai opacos e campos planos fechados', async () => {
+  const db=signed(RECEBIMENTO);
+  await assertSucceeds(setDoc(doc(db,`dados_negocio/pedido_linhas/items/d_00000000000000000000000000000015`),item({parentId:'d_00000000000000000000000000000001',codigo:'SKU-1',descricao:'Item',qtdPedida:1,qtdEntregue:0})));
+  await assertFails(setDoc(doc(db,`dados_negocio/pedido_linhas/items/d_00000000000000000000000000000016`),item({parentId:'PO-1',codigo:'SKU-1',descricao:'Item',qtdPedida:1,qtdEntregue:0})));
+  await assertFails(setDoc(doc(db,`dados_negocio/pedido_linhas/items/d_00000000000000000000000000000017`),item({parentId:'d_00000000000000000000000000000001',codigo:'SKU-1',descricao:'Item',qtdPedida:1,qtdEntregue:0,extra:'x'})));
+  await assertFails(setDoc(doc(db,`dados_negocio/pedidos/items/d_00000000000000000000000000000018`),item({num:'P-1',cliente:'C',status:'Pendente',itens:[{codigo:'SKU-1'}]})));
 });
 
 test('chaves de parcela e formato básico de vencimento são restringidos', async () => {

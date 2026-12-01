@@ -27,7 +27,7 @@ service cloud.firestore {
 
     function colecaoPermitida(nome) {
       return nome in ['importacoes', 'pedidos', 'recebimentos', 'fornecedores', 'produtos',
-        'sla_fornecedor_produto', 'notificacoes', 'pagamentos_status', 'vencimentos_custom'];
+        'sla_fornecedor_produto', 'notificacoes', 'pagamentos_status', 'vencimentos_custom', 'importacao_linhas', 'pedido_linhas', 'recebimento_linhas'];
     }
 
     function textoOpcional(p, k, limite) { return !(k in p) || (p[k] is string && p[k].size() <= limite); }
@@ -46,6 +46,9 @@ service cloud.firestore {
         || (c == 'produtos' && p.keys().hasOnly(['cliente', 'codigo', 'descricao', 'categoria', 'prazoFabricacao', 'prazoEntrega', 'unidade']) && p.keys().hasAll(['cliente', 'codigo', 'descricao']) && textoOpcional(p, 'cliente', 500) && textoOpcional(p, 'codigo', 500) && textoOpcional(p, 'descricao', 2000) && textoOpcional(p, 'categoria', 500) && numeroOpcional(p, 'prazoFabricacao') && numeroOpcional(p, 'prazoEntrega') && textoOpcional(p, 'unidade', 500))
         || (c == 'sla_fornecedor_produto' && p.keys().hasOnly(['fornecedor', 'codigo', 'descricao', 'prazoFabricacao', 'prazoEntrega']) && p.keys().hasAll(['fornecedor', 'codigo']) && textoOpcional(p, 'fornecedor', 500) && textoOpcional(p, 'codigo', 500) && textoOpcional(p, 'descricao', 2000) && numeroOpcional(p, 'prazoFabricacao') && numeroOpcional(p, 'prazoEntrega'))
         || (c == 'notificacoes' && p.keys().hasOnly(['id', 'tipo', 'titulo', 'mensagem', 'aba', 'criadoEm']) && p.keys().hasAll(['id', 'tipo', 'titulo', 'mensagem']) && textoOpcional(p, 'id', 500) && textoOpcional(p, 'tipo', 500) && textoOpcional(p, 'titulo', 500) && textoOpcional(p, 'mensagem', 2000) && textoOpcional(p, 'aba', 500) && textoOpcional(p, 'criadoEm', 500))
+        || (c == 'importacao_linhas' && p.keys().hasOnly(['parentId','cliente','codigo','descricao','saldo','saidas']) && p.keys().hasAll(['parentId','cliente','codigo','descricao','saldo','saidas']) && p.parentId is string && p.parentId.matches('^d_[0-9a-f]{32}$') && textoOpcional(p,'cliente',500) && textoOpcional(p,'codigo',500) && textoOpcional(p,'descricao',2000) && (p.saldo == null || (p.saldo is int || p.saldo is float)) && numeroOpcional(p,'saidas'))
+        || (c == 'pedido_linhas' && p.keys().hasOnly(['parentId','codigo','descricao','qtdPedida','qtdEntregue']) && p.keys().hasAll(['parentId','codigo','descricao','qtdPedida','qtdEntregue']) && p.parentId is string && p.parentId.matches('^d_[0-9a-f]{32}$') && textoOpcional(p,'codigo',500) && textoOpcional(p,'descricao',2000) && numeroOpcional(p,'qtdPedida') && numeroOpcional(p,'qtdEntregue'))
+        || (c == 'recebimento_linhas' && p.keys().hasOnly(['parentId','codigo','qtd','vUnit','vTotal','pIcms','vIcms','pIpi','vIpi']) && p.keys().hasAll(['parentId','codigo','qtd','vUnit','vTotal','pIcms','vIcms','pIpi','vIpi']) && p.parentId is string && p.parentId.matches('^d_[0-9a-f]{32}$') && textoOpcional(p,'codigo',500) && numeroOpcional(p,'qtd') && numeroOpcional(p,'vUnit') && numeroOpcional(p,'vTotal') && numeroOpcional(p,'pIcms') && numeroOpcional(p,'vIcms') && numeroOpcional(p,'pIpi') && numeroOpcional(p,'vIpi'))
         || (c == 'pagamentos_status' && p.keys().hasOnly(['key', 'value']) && p.keys().hasAll(['key', 'value']) && p.key is string && p.key.matches('^d_[0-9a-f]{32}_p([1-9]|[1-5][0-9]|60)$') && p.value is bool)
         || (c == 'vencimentos_custom' && p.keys().hasOnly(['key', 'value']) && p.keys().hasAll(['key', 'value']) && p.key is string && p.key.matches('^d_[0-9a-f]{32}_p([1-9]|[1-5][0-9]|60)$') && p.value is string && p.value.matches('^[0-9]{4}-(0[1-9]|1[0-2])-([0-2][0-9]|3[01])$'))
       );
