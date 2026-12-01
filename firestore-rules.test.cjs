@@ -261,6 +261,24 @@ test('chaves de parcela e formato básico de vencimento são restringidos', asyn
   await assertFails(setDoc(doc(db, `dados_negocio/vencimentos_custom/items/${ID}`), item({key:'d_00000000000000000000000000000001_p1',value:'31/12/2026'})));
 });
 
+test('campos opcionais aceitam ausência e recusam tipos, nulos, tamanhos e valores negativos', async () => {
+  const db=signed(RECEBIMENTO);
+  const id=n=>`d_${String(n).padStart(32,'0')}`;
+  const path=(c,n)=>doc(db,`dados_negocio/${c}/items/${id(n)}`);
+  await assertSucceeds(setDoc(path('pedidos',900),item({num:'P',cliente:'C',status:'Pendente'})));
+  await assertSucceeds(setDoc(path('pedidos',901),item({...validOrder(),temPedidoOficial:false,fornecedor:''})));
+  await assertFails(setDoc(path('pedidos',902),item({...validOrder(),temPedidoOficial:null})));
+  await assertFails(setDoc(path('pedidos',903),item({...validOrder(),temPedidoOficial:'false'})));
+  await assertFails(setDoc(path('pedidos',904),item({...validOrder(),fornecedor:'x'.repeat(501)})));
+  await assertFails(setDoc(path('pedidos',905),item({...validOrder(),fornecedor:null})));
+  await assertSucceeds(setDoc(path('recebimentos',906),item({nf:'N',fornecedor:'F',numPedido:'P',volume:0,prazoDias:0})));
+  await assertSucceeds(setDoc(path('recebimentos',907),item({nf:'N',fornecedor:'F',numPedido:'P',prazoDias:'30'})));
+  await assertFails(setDoc(path('recebimentos',908),item({nf:'N',fornecedor:'F',numPedido:'P',volume:-1})));
+  await assertFails(setDoc(path('recebimentos',909),item({nf:'N',fornecedor:'F',numPedido:'P',volume:null})));
+  await assertFails(setDoc(path('recebimentos',910),item({nf:'N',fornecedor:'F',numPedido:'P',prazoDias:true})));
+  await assertFails(setDoc(path('recebimentos',911),item({nf:'N',fornecedor:'F',numPedido:'P',senha:'segredo-ficticio'})));
+});
+
 test('controle otimista só aceita incremento de versão e timestamp do servidor', async () => {
   const db = signed(RECEBIMENTO), ref = doc(db, `dados_negocio/pedidos/items/${ID}`);
   await assertSucceeds(setDoc(ref, item(validOrder())));
