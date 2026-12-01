@@ -86,6 +86,31 @@ test('campos tipados de outras coleções também rejeitam mapas e listas', asyn
   await assertFails(setDoc(doc(db, `dados_negocio/vencimentos_custom/items/d_00000000000000000000000000000004`), item({key:'d_00000000000000000000000000000001_p1',value:['2026-12-01']})));
 });
 
+test('payloads planos mínimos das nove coleções são aceitos', async () => {
+  const db = signed(RECEBIMENTO);
+  const rows = [
+    ['importacoes', {mes:'2026-12',data:'2026-12-01'}],
+    ['pedidos', validOrder()],
+    ['recebimentos', {nf:'NF-1',fornecedor:'Fornecedor sintético',numPedido:'PO-1'}],
+    ['fornecedores', {nome:'Fornecedor sintético',cnpj:'00000000000000'}],
+    ['produtos', {cliente:'C',codigo:'SKU-1',descricao:'Item'}],
+    ['sla_fornecedor_produto', {fornecedor:'Fornecedor sintético',codigo:'SKU-1'}],
+    ['notificacoes', {id:'n-1',tipo:'info',titulo:'Teste',mensagem:'Sintética'}],
+    ['pagamentos_status', {key:'d_00000000000000000000000000000001_p60',value:true}],
+    ['vencimentos_custom', {key:'d_00000000000000000000000000000001_p1',value:'2026-12-31'}]
+  ];
+  for (let i=0;i<rows.length;i++) {
+    const id=`d_${String(i+10).padStart(32,'0')}`;
+    await assertSucceeds(setDoc(doc(db, `dados_negocio/${rows[i][0]}/items/${id}`), item(rows[i][1])));
+  }
+});
+
+test('chaves de parcela e formato básico de vencimento são restringidos', async () => {
+  const db=signed(RECEBIMENTO);
+  await assertFails(setDoc(doc(db, `dados_negocio/pagamentos_status/items/${ID}`), item({key:'qualquer_p61',value:true})));
+  await assertFails(setDoc(doc(db, `dados_negocio/vencimentos_custom/items/${ID}`), item({key:'d_00000000000000000000000000000001_p1',value:'31/12/2026'})));
+});
+
 test('controle otimista só aceita incremento de versão e timestamp do servidor', async () => {
   const db = signed(RECEBIMENTO), ref = doc(db, `dados_negocio/pedidos/items/${ID}`);
   await assertSucceeds(setDoc(ref, item(validOrder())));

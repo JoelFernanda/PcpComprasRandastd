@@ -46,8 +46,8 @@ service cloud.firestore {
         || (c == 'produtos' && p.keys().hasOnly(['cliente', 'codigo', 'descricao', 'categoria', 'prazoFabricacao', 'prazoEntrega', 'unidade']) && p.keys().hasAll(['cliente', 'codigo', 'descricao']) && textoOpcional(p, 'cliente', 500) && textoOpcional(p, 'codigo', 500) && textoOpcional(p, 'descricao', 2000) && textoOpcional(p, 'categoria', 500) && numeroOpcional(p, 'prazoFabricacao') && numeroOpcional(p, 'prazoEntrega') && textoOpcional(p, 'unidade', 500))
         || (c == 'sla_fornecedor_produto' && p.keys().hasOnly(['fornecedor', 'codigo', 'descricao', 'prazoFabricacao', 'prazoEntrega']) && p.keys().hasAll(['fornecedor', 'codigo']) && textoOpcional(p, 'fornecedor', 500) && textoOpcional(p, 'codigo', 500) && textoOpcional(p, 'descricao', 2000) && numeroOpcional(p, 'prazoFabricacao') && numeroOpcional(p, 'prazoEntrega'))
         || (c == 'notificacoes' && p.keys().hasOnly(['id', 'tipo', 'titulo', 'mensagem', 'aba', 'criadoEm']) && p.keys().hasAll(['id', 'tipo', 'titulo', 'mensagem']) && textoOpcional(p, 'id', 500) && textoOpcional(p, 'tipo', 500) && textoOpcional(p, 'titulo', 500) && textoOpcional(p, 'mensagem', 2000) && textoOpcional(p, 'aba', 500) && textoOpcional(p, 'criadoEm', 500))
-        || (c == 'pagamentos_status' && p.keys().hasOnly(['key', 'value']) && p.keys().hasAll(['key', 'value']) && textoOpcional(p, 'key', 500) && booleanoOpcional(p, 'value'))
-        || (c == 'vencimentos_custom' && p.keys().hasOnly(['key', 'value']) && p.keys().hasAll(['key', 'value']) && textoOpcional(p, 'key', 500) && textoOpcional(p, 'value', 500))
+        || (c == 'pagamentos_status' && p.keys().hasOnly(['key', 'value']) && p.keys().hasAll(['key', 'value']) && p.key is string && p.key.matches('^d_[0-9a-f]{32}_p([1-9]|[1-5][0-9]|60)$') && p.value is bool)
+        || (c == 'vencimentos_custom' && p.keys().hasOnly(['key', 'value']) && p.keys().hasAll(['key', 'value']) && p.key is string && p.key.matches('^d_[0-9a-f]{32}_p([1-9]|[1-5][0-9]|60)$') && p.value is string && p.value.matches('^[0-9]{4}-(0[1-9]|1[0-2])-([0-2][0-9]|3[01])$'))
       );
     }
 
