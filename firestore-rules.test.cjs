@@ -1,14 +1,17 @@
 'use strict';
 const {after, before, beforeEach, test} = require('node:test');
+const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {assertFails, assertSucceeds, initializeTestEnvironment} = require('@firebase/rules-unit-testing');
-const {collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc, writeBatch} = require('firebase/firestore');
+const {collection, deleteDoc, doc, getDoc, getDocs, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch} = require('firebase/firestore');
 
 // Projeto demo e Firestore Emulator apenas: sem credenciais/configuração do Firebase real.
 const PROJECT_ID = 'demo-pcp-compras-randstad';
 const RULES_PATH = join(__dirname, 'firestore.rules');
+const WRITER_SCHEMA = join(__dirname, 'tests/pcp-payload-schema.js');
+const WRITER_MODULE = join(__dirname, 'tests/firestore-write-repository.js');
 const ADMIN = 'synthetic-admin';
 const RECEBIMENTO = 'synthetic-recebimento';
 const INACTIVE = 'synthetic-inactive';
@@ -32,6 +35,28 @@ async function seedProfiles() {
     await setDoc(doc(db, 'perfis', DIRETORIA), {nome: 'Diretoria sintética', email: 'diretoria@example.test', perfil: 'diretoria', ativo: true});
   });
 }
+
+function createCompatWriter(db, uid) {
+  const sandbox = {Object, Array, Number, String, JSON, Math, Promise, Error, encodeURIComponent, unescape};
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(readFileSync(WRITER_SCHEMA, 'utf8') + '\n' + readFileSync(WRITER_MODULE, 'utf8'), sandbox);
+  function wrapDoc(ref) {
+    return {_ref: ref, collection: name => wrapCollection(collection(ref, name))};
+  }
+  function wrapCollection(ref) { return {doc: id => wrapDoc(doc(ref, id))}; }
+  const compat = {
+    collection: name => wrapCollection(collection(db, name)),
+    runTransaction: fn => runTransaction(db, tx => fn({
+      get: wrapped => tx.get(wrapped._ref).then(snap => ({exists: snap.exists(), data: () => snap.data()})),
+      set: (wrapped, value) => { tx.set(wrapped._ref, value); },
+      delete: wrapped => { tx.delete(wrapped._ref); }
+    }))
+  };
+  const auth = {podeAcessarDados: () => true, usuario: () => ({uid})};
+  return sandbox.PCPFirestoreWriteRepository.criar(compat, auth, serverTimestamp);
+}
+
 before(async () => {
   env = await initializeTestEnvironment({
     projectId: PROJECT_ID,
@@ -105,6 +130,34 @@ test('bloqueio temporário impede excluir pai sem conferir integridade das linha
  await assertFails(deleteDoc(doc(db,`dados_negocio/pedidos/items/${parent}`)));
  assert.equal((await getDoc(doc(db,`dados_negocio/pedidos/items/${parent}`))).exists(),true);
  assert.equal((await getDoc(doc(db,`dados_negocio/pedido_linhas/items/${line}`))).exists(),true);
+});
+
+test('writer real saveAtomic grava pai+linhas juntos e conflito não deixa gravação parcial', async () => {
+  const db=signed(RECEBIMENTO), writer=createCompatWriter(db,RECEBIMENTO);
+  const parent='d_00000000000000000000000000000201', line1='d_00000000000000000000000000000202', line2='d_00000000000000000000000000000203', line3='d_00000000000000000000000000000204';
+  const p={numSolicitacao:'SOL-1',num:'PO-1',temPedidoOficial:true,cliente:'C',fornecedor:'F',gerente:'G',solicitante:'S',data:'2026-12-01',previsaoEntrega:'2026-12-10',status:'Pendente'};
+  const l1={parentId:parent,codigo:'A',descricao:'Item A',qtdPedida:2,qtdEntregue:0};
+  const l2={parentId:parent,codigo:'B',descricao:'Item B',qtdPedida:1,qtdEntregue:0};
+  await writer.saveAtomic([
+    {type:'create',collection:'pedidos',id:parent,payload:p,order:0},
+    {type:'create',collection:'pedido_linhas',id:line1,payload:l1,order:0},
+    {type:'create',collection:'pedido_linhas',id:line2,payload:l2,order:1}
+  ]);
+  assert.equal((await getDoc(doc(db,`dados_negocio/pedidos/items/${parent}`))).data().version,1);
+  assert.equal((await getDoc(doc(db,`dados_negocio/pedido_linhas/items/${line1}`))).data().payload.parentId,parent);
+  const changed={...p,status:'Parcial'};
+  await assert.rejects(writer.saveAtomic([
+    {type:'update',collection:'pedidos',id:parent,payload:changed,order:0,expectedVersion:9},
+    {type:'create',collection:'pedido_linhas',id:line3,payload:{...l1,codigo:'C'},order:2}
+  ]),/Conflito de versão/);
+  assert.equal((await getDoc(doc(db,`dados_negocio/pedidos/items/${parent}`))).data().payload.status,'Pendente');
+  assert.equal((await getDoc(doc(db,`dados_negocio/pedido_linhas/items/${line3}`))).exists(),false);
+  await writer.saveAtomic([
+    {type:'update',collection:'pedidos',id:parent,payload:changed,order:0,expectedVersion:1},
+    {type:'update',collection:'pedido_linhas',id:line1,payload:{...l1,qtdEntregue:1},order:0,expectedVersion:1}
+  ]);
+  assert.equal((await getDoc(doc(db,`dados_negocio/pedidos/items/${parent}`))).data().payload.status,'Parcial');
+  assert.equal((await getDoc(doc(db,`dados_negocio/pedido_linhas/items/${line1}`))).data().version,2);
 });
 
 test('somente Admin gerencia perfil de outra pessoa', async () => {
