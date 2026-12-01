@@ -35,9 +35,9 @@ service cloud.firestore {
     }
 
     function podeExcluirColecao(nome) {
-      // Exclusão de pais e de parcelas por Compras fica bloqueada até que
-      // a integridade em cascata possa ser garantida no servidor.
-      return !(nome in ['importacoes', 'pedidos', 'recebimentos']) && podeEscreverColecao(nome);
+      // Bloqueio provisório: sem garantia de integridade, nem pais nem
+      // linhas podem ser apagados; afeta edição que remove linha também.
+      return !(nome in ['importacoes', 'pedidos', 'recebimentos', 'importacao_linhas', 'pedido_linhas', 'recebimento_linhas']) && podeEscreverColecao(nome);
     }
 
     function podeEditarRecebimentoFinanceiro(nome) {

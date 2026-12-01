@@ -288,7 +288,7 @@ test('campos opcionais aceitam ausência e recusam tipos, nulos, tamanhos e valo
   await assertFails(setDoc(path('recebimentos',911),item({nf:'N',fornecedor:'F',numPedido:'P',senha:'segredo-ficticio'})));
 });
 
-test('diagnóstico: a candidata ainda permite apagar linha sem atualizar pai', async () => {
+test('bloqueio provisório impede apagar linhas sem atualizar pai', async () => {
   const db=signed(RECEBIMENTO);
   const id=n=>`d_${String(n).padStart(32,'0')}`;
   const pairs=[
@@ -304,10 +304,9 @@ test('diagnóstico: a candidata ainda permite apagar linha sem atualizar pai', a
     const batch=writeBatch(db);
     batch.set(pref,item(payload)); batch.set(lref,item({...line,parentId:parent}));
     await assertSucceeds(batch.commit());
-    // A aceitação é uma LACUNA diagnosticada; não significa comportamento desejado.
-    await assertSucceeds(deleteDoc(lref));
+    await assertFails(deleteDoc(lref));
     assert.equal((await getDoc(pref)).data().version,1);
-    assert.equal((await getDoc(lref)).exists(),false);
+    assert.equal((await getDoc(lref)).exists(),true);
   }
 });
 
