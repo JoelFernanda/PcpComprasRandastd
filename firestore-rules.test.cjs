@@ -234,8 +234,17 @@ test('nenhum campo permitido nas doze coleções aceita objeto ou lista como val
     ['pagamentos_status',{key:'d_00000000000000000000000000000001_p1',value:true}],
     ['vencimentos_custom',{key:'d_00000000000000000000000000000001_p1',value:'2026-12-31'}]
   ];
-  let n=100;
+  // As linhas só demonstram validação de tipos se seus pais existirem;
+  // sem isso, a regra rejeitaria mesmo que aceitasse os campos inválidos.
+  await env.withSecurityRulesDisabled(async ctx => {
+    const seed=ctx.firestore();
+    const parents=[['importacoes',{mes:'2026-12',data:'2026-12-01'}],['pedidos',validOrder()],['recebimentos',{nf:'N',fornecedor:'F',numPedido:'P'}]];
+    for(const [c,payload] of parents) await setDoc(doc(seed,`dados_negocio/${c}/items/${ID}`),item(payload));
+  });
+  let n=100, validId=600;
   for(const [collectionName,base] of cases){
+    const baseline=`d_${String(validId++).padStart(32,'0')}`;
+    await assertSucceeds(setDoc(doc(db,`dados_negocio/${collectionName}/items/${baseline}`),item(base)));
     for(const field of Object.keys(base)){
       for(const bad of [{injetado:'x'},['x']]){
         const payload={...base,[field]:bad};
