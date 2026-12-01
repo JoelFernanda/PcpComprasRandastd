@@ -49,7 +49,7 @@ function createCompatWriter(db, uid) {
     collection: name => wrapCollection(collection(db, name)),
     runTransaction: fn => runTransaction(db, tx => fn({
       get: wrapped => tx.get(wrapped._ref).then(snap => ({exists: snap.exists(), data: () => snap.data()})),
-      set: (wrapped, value) => { tx.set(wrapped._ref, value); },
+      set: (wrapped, value) => { tx.set(wrapped._ref, {...value, payload: JSON.parse(JSON.stringify(value.payload))}); },
       delete: wrapped => { tx.delete(wrapped._ref); }
     }))
   };
