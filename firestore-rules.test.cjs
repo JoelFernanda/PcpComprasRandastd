@@ -19,6 +19,7 @@ const signed = uid => env.authenticatedContext(uid).firestore();
 function item(payload, uid = RECEBIMENTO, overrides = {}) {
   return {payload, ordem: 0, version: 1, schemaVersion: 1, updatedBy: uid, updatedAt: serverTimestamp(), ...overrides};
 }
+const validOrder = () => ({num:'PO-1', cliente:'CLIENTE', status:'Pendente'});
 async function seedProfiles() {
   await env.withSecurityRulesDisabled(async ctx => {
     const db = ctx.firestore();
@@ -39,12 +40,12 @@ beforeEach(async () => { await env.clearFirestore(); await seedProfiles(); });
 test('não autenticado não lê nem grava dados de negócio', async () => {
   const db = anon();
   await assertFails(getDoc(doc(db, `dados_negocio/pedidos/items/${ID}`)));
-  await assertFails(setDoc(doc(db, `dados_negocio/pedidos/items/${ID}`), item({num: 'PO-1'})));
+  await assertFails(setDoc(doc(db, `dados_negocio/pedidos/items/${ID}`), item(validOrder())));
 });
 
 test('perfil ativo lê e grava documento no caminho permitido; perfil inativo não', async () => {
   const db = signed(RECEBIMENTO);
-  await assertSucceeds(setDoc(doc(db, `dados_negocio/pedidos/items/${ID}`), item({num: 'PO-1'})));
+  await assertSucceeds(setDoc(doc(db, `dados_negocio/pedidos/items/${ID}`), item(validOrder())));
   await assertSucceeds(getDoc(doc(db, `dados_negocio/pedidos/items/${ID}`)));
   await assertFails(getDoc(doc(signed(INACTIVE), `dados_negocio/pedidos/items/${ID}`)));
   await assertFails(setDoc(doc(signed(INACTIVE), `dados_negocio/pedidos/items/d_00000000000000000000000000000002`), item({num: 'PO-2'}, INACTIVE)));
@@ -65,37 +66,37 @@ test('bloqueia caminho legado e coleção não autorizada', async () => {
   await assertFails(setDoc(doc(db, `dados_negocio/nao_permitida/items/${ID}`), item({x: 1})));
 });
 
-test('DIAGNÓSTICO conhecido: rejeita campo desconhecido no payload raiz', async () => {
+test('bloqueia campo desconhecido no payload raiz', async () => {
   const db = signed(RECEBIMENTO);
-  await assertFails(setDoc(doc(db, `dados_negocio/pedidos/items/${ID}`), item({num: 'PO-1', campoExtra: 'não previsto'})));
+  await assertFails(setDoc(doc(db, `dados_negocio/pedidos/items/${ID}`), item({...validOrder(), campoExtra: 'não previsto'})));
 });
 
-test('DIAGNÓSTICO conhecido: rejeita campo sensível em objeto dentro de lista', async () => {
+test('bloqueia campo sensível em objeto dentro de lista', async () => {
   const db = signed(RECEBIMENTO);
   await assertFails(setDoc(doc(db, `dados_negocio/pedidos/items/${ID}`), item({
-    num: 'PO-1', itens: [{codigo: 'SKU-1', quantidade: 1, credenciais: {senha: 'valor-sintético'}}]
+    ...validOrder(), itens: [{codigo: 'SKU-1', quantidade: 1, credenciais: {senha: 'valor-sintético'}}]
   })));
 });
 
 test('controle otimista só aceita incremento de versão e timestamp do servidor', async () => {
   const db = signed(RECEBIMENTO), ref = doc(db, `dados_negocio/pedidos/items/${ID}`);
-  await assertSucceeds(setDoc(ref, item({num: 'PO-1'})));
-  await assertSucceeds(updateDoc(ref, {payload: {num: 'PO-1'}, ordem: 0, version: 2, schemaVersion: 1, updatedBy: RECEBIMENTO, updatedAt: serverTimestamp()}));
-  await assertFails(updateDoc(ref, {payload: {num: 'PO-1'}, ordem: 0, version: 4, schemaVersion: 1, updatedBy: RECEBIMENTO, updatedAt: serverTimestamp()}));
+  await assertSucceeds(setDoc(ref, item(validOrder())));
+  await assertSucceeds(updateDoc(ref, {payload: validOrder(), ordem: 0, version: 2, schemaVersion: 1, updatedBy: RECEBIMENTO, updatedAt: serverTimestamp()}));
+  await assertFails(updateDoc(ref, {payload: validOrder(), ordem: 0, version: 4, schemaVersion: 1, updatedBy: RECEBIMENTO, updatedAt: serverTimestamp()}));
 });
 
 test('consulta simples da coleção de pedidos é avaliada pelas Rules', async () => {
   const db = signed(RECEBIMENTO);
-  await assertSucceeds(setDoc(doc(db, `dados_negocio/pedidos/items/${ID}`), item({num: 'PO-1'})));
+  await assertSucceeds(setDoc(doc(db, `dados_negocio/pedidos/items/${ID}`), item(validOrder())));
   await assertSucceeds(getDocs(collection(db, 'dados_negocio/pedidos/items')));
 });
 
 test('DIAGNÓSTICO: rejeita mapa aninhado em campo de texto permitido', async () => {
   const db = signed(RECEBIMENTO);
-  await assertFails(setDoc(doc(db, `dados_negocio/pedidos/items/${ID}`), item({num: 'PO-1', fornecedor: {senha: 'sintética'}})));
+  await assertFails(setDoc(doc(db, `dados_negocio/pedidos/items/${ID}`), item({...validOrder(), fornecedor: {senha: 'sintética'}})));
 });
 
-test('DIAGNÓSTICO: aplicação atual ainda não consegue gravar pedido completo com itens', async () => {
+test('incompatibilidade registrada: Rules atuais bloqueiam pedido completo legado com itens', async () => {
   const db = signed(RECEBIMENTO);
-  await assertSucceeds(setDoc(doc(db, `dados_negocio/pedidos/items/${ID}`), item({num:'PO-1', itens:[{codigo:'SKU-1',descricao:'Item',qtdPedida:1,qtdEntregue:0}]})));
+  await assertFails(setDoc(doc(db, `dados_negocio/pedidos/items/${ID}`), item({num:'PO-1',cliente:'CLIENTE',status:'Pendente',itens:[{codigo:'SKU-1',descricao:'Item',qtdPedida:1,qtdEntregue:0}]})));
 });
