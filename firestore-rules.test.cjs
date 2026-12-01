@@ -105,6 +105,31 @@ test('payloads planos mínimos das nove coleções são aceitos', async () => {
   }
 });
 
+test('nenhum campo permitido nas nove coleções aceita objeto ou lista como valor', async () => {
+  const db=signed(RECEBIMENTO);
+  const cases=[
+    ['importacoes',{mes:'2026-12',data:'2026-12-01'}],
+    ['pedidos',{numSolicitacao:'S-1',num:'PO-1',temPedidoOficial:true,cliente:'C',fornecedor:'F',gerente:'G',solicitante:'S',data:'2026-12-01',previsaoEntrega:'2026-12-15',status:'Pendente'}],
+    ['recebimentos',{id:'r',pedidoSyncId:'d_00000000000000000000000000000001',numPedido:'P',data:'2026-12-01',dataEmissao:'2026-12-01',nf:'N',fornecedor:'F',responsavel:'R',volume:1,avaria:'Não',valorFrete:0,condicaoPagto:'À Vista',vencimento1:'',intervaloDias:30,prazoDias:0,prazoDescricao:'',valorProdutos:10,valorICMS:0,valorIPI:0,valorNota:10,qtdTotal:1,timestamp:'2026-12-01'}],
+    ['fornecedores',{nome:'F',cnpj:'00000000000000',endereco:'Rua',cep:'00000000',uf:'SP',telefone:'11900000000',slaEntrega:5}],
+    ['produtos',{cliente:'C',codigo:'S',descricao:'D',categoria:'Cat',prazoFabricacao:1,prazoEntrega:2,unidade:'UN'}],
+    ['sla_fornecedor_produto',{fornecedor:'F',codigo:'S',descricao:'D',prazoFabricacao:1,prazoEntrega:2}],
+    ['notificacoes',{id:'N',tipo:'info',titulo:'T',mensagem:'M',aba:'pedidos',criadoEm:'2026-12-01'}],
+    ['pagamentos_status',{key:'d_00000000000000000000000000000001_p1',value:true}],
+    ['vencimentos_custom',{key:'d_00000000000000000000000000000001_p1',value:'2026-12-31'}]
+  ];
+  let n=100;
+  for(const [collectionName,base] of cases){
+    for(const field of Object.keys(base)){
+      for(const bad of [{injetado:'x'},['x']]){
+        const payload={...base,[field]:bad};
+        const id=`d_${String(n++).padStart(32,'0')}`;
+        await assertFails(setDoc(doc(db,`dados_negocio/${collectionName}/items/${id}`),item(payload)));
+      }
+    }
+  }
+});
+
 test('chaves de parcela e formato básico de vencimento são restringidos', async () => {
   const db=signed(RECEBIMENTO);
   await assertFails(setDoc(doc(db, `dados_negocio/pagamentos_status/items/${ID}`), item({key:'qualquer_p61',value:true})));
