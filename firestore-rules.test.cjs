@@ -90,6 +90,22 @@ test('criar linha exige pai existente ou criado na mesma transação; não pode 
   await assertFails(updateDoc(doc(db,`dados_negocio/pedido_linhas/items/${lineId}`), {payload:{parentId:'d_00000000000000000000000000000023',codigo:'S',descricao:'D',qtdPedida:1,qtdEntregue:0},ordem:0,version:2,schemaVersion:1,updatedBy:RECEBIMENTO,updatedAt:serverTimestamp()}));
 });
 
+test('lote de 100 documentos: um pedido e 99 linhas sintéticas', async () => {
+ const db=signed(RECEBIMENTO), parent='d_00000000000000000000000000000100',batch=writeBatch(db);
+ batch.set(doc(db,`dados_negocio/pedidos/items/${parent}`),item(validOrder()));
+ for(let i=0;i<99;i++){const id=`d_${(i+1000).toString(16).padStart(32,'0')}`;batch.set(doc(db,`dados_negocio/pedido_linhas/items/${id}`),item({parentId:parent,codigo:'S'+i,descricao:'D',qtdPedida:1,qtdEntregue:0}));}
+ await assertSucceeds(batch.commit());
+ assert.equal((await getDocs(collection(db,'dados_negocio/pedido_linhas/items'))).size,99);
+});
+
+test('limitação conhecida: candidata permite exclusão de pai sem excluir linha', async () => {
+ const db=signed(RECEBIMENTO), parent='d_00000000000000000000000000000101',line='d_00000000000000000000000000000102';
+ await setDoc(doc(db,`dados_negocio/pedidos/items/${parent}`),item(validOrder()));
+ await setDoc(doc(db,`dados_negocio/pedido_linhas/items/${line}`),item({parentId:parent,codigo:'S',descricao:'D',qtdPedida:1,qtdEntregue:0}));
+ await assertSucceeds(deleteDoc(doc(db,`dados_negocio/pedidos/items/${parent}`)));
+ assert.equal((await getDoc(doc(db,`dados_negocio/pedido_linhas/items/${line}`))).exists(),true);
+});
+
 test('somente Admin gerencia perfil de outra pessoa', async () => {
   const adminDb = signed(ADMIN), receivingDb = signed(RECEBIMENTO);
   const newProfile = {nome: 'Conta sintética', email: 'synthetic@example.test', perfil: 'compras', ativo: true};
