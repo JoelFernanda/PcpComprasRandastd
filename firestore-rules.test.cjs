@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {assertFails, assertSucceeds, initializeTestEnvironment} = require('@firebase/rules-unit-testing');
-const {collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc} = require('firebase/firestore');
+const {collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc, writeBatch} = require('firebase/firestore');
 
 // Projeto demo e Firestore Emulator apenas: sem credenciais/configuração do Firebase real.
 const PROJECT_ID = 'demo-pcp-compras-randstad';
@@ -12,6 +12,8 @@ const RULES_PATH = join(__dirname, 'firestore.rules');
 const ADMIN = 'synthetic-admin';
 const RECEBIMENTO = 'synthetic-recebimento';
 const INACTIVE = 'synthetic-inactive';
+const COMPRAS = 'synthetic-compras';
+const DIRETORIA = 'synthetic-diretoria';
 const ID = 'd_00000000000000000000000000000001';
 let env;
 const anon = () => env.unauthenticatedContext().firestore();
@@ -26,6 +28,8 @@ async function seedProfiles() {
     await setDoc(doc(db, 'perfis', ADMIN), {nome: 'Gestor sintético', email: 'admin@example.test', perfil: 'admin', ativo: true});
     await setDoc(doc(db, 'perfis', RECEBIMENTO), {nome: 'Recebimento sintético', email: 'recebimento@example.test', perfil: 'recebimento', ativo: true});
     await setDoc(doc(db, 'perfis', INACTIVE), {nome: 'Inativo sintético', email: 'inativo@example.test', perfil: 'recebimento', ativo: false});
+    await setDoc(doc(db, 'perfis', COMPRAS), {nome: 'Compras sintético', email: 'compras@example.test', perfil: 'compras', ativo: true});
+    await setDoc(doc(db, 'perfis', DIRETORIA), {nome: 'Diretoria sintética', email: 'diretoria@example.test', perfil: 'diretoria', ativo: true});
   });
 }
 before(async () => {
@@ -49,6 +53,31 @@ test('perfil ativo lê e grava documento no caminho permitido; perfil inativo n�
   await assertSucceeds(getDoc(doc(db, `dados_negocio/pedidos/items/${ID}`)));
   await assertFails(getDoc(doc(signed(INACTIVE), `dados_negocio/pedidos/items/${ID}`)));
   await assertFails(setDoc(doc(signed(INACTIVE), `dados_negocio/pedidos/items/d_00000000000000000000000000000002`), item({num: 'PO-2'}, INACTIVE)));
+});
+
+test('perfis preservam Compras em Recebimento e Diretoria em Contas a Pagar', async () => {
+  const receiving = signed(RECEBIMENTO), compras = signed(COMPRAS), diretoria = signed(DIRETORIA);
+  const orderRef = doc(receiving, `dados_negocio/pedidos/items/${ID}`);
+  await assertSucceeds(setDoc(orderRef, item(validOrder())));
+  await assertSucceeds(setDoc(doc(compras, `dados_negocio/pedido_linhas/items/d_00000000000000000000000000000002`), item({parentId:ID,codigo:'SKU-1',descricao:'Item',qtdPedida:1,qtdEntregue:0}, COMPRAS)));
+  await assertSucceeds(setDoc(doc(compras, `dados_negocio/recebimentos/items/d_00000000000000000000000000000003`), item({nf:'NF-1',fornecedor:'F',numPedido:'PO-1'}, COMPRAS)));
+  await assertFails(setDoc(doc(compras, `dados_negocio/pagamentos_status/items/d_00000000000000000000000000000004`), item({key:`${ID}_p1`,value:true}, COMPRAS)));
+  await assertSucceeds(getDoc(doc(diretoria, `dados_negocio/pedidos/items/${ID}`)));
+  await assertSucceeds(setDoc(doc(diretoria, `dados_negocio/pagamentos_status/items/d_00000000000000000000000000000005`),item({key:`${ID}_p1`,value:true}, DIRETORIA)));
+  await assertFails(setDoc(doc(diretoria, `dados_negocio/pedidos/items/d_00000000000000000000000000000006`), item(validOrder(), DIRETORIA)));
+  const ref=doc(diretoria,'dados_negocio/recebimentos/items/d_00000000000000000000000000000003');
+  await assertSucceeds(updateDoc(ref,{payload:{nf:'NF-1',fornecedor:'F',numPedido:'PO-1',vencimento1:'2026-12-31'},ordem:0,version:2,schemaVersion:1,updatedBy:DIRETORIA,updatedAt:serverTimestamp()}));
+  await assertFails(updateDoc(ref,{payload:{nf:'NF-alterada',fornecedor:'F',numPedido:'PO-1',vencimento1:'2026-12-31'},ordem:0,version:3,schemaVersion:1,updatedBy:DIRETORIA,updatedAt:serverTimestamp()}));
+});
+
+test('criar linha exige pai existente ou criado na mesma transação; não pode trocar de pai', async () => {
+  const db=signed(RECEBIMENTO), parentId='d_00000000000000000000000000000021', lineId='d_00000000000000000000000000000022';
+  await assertFails(setDoc(doc(db,`dados_negocio/pedido_linhas/items/${lineId}`),item({parentId,codigo:'S',descricao:'D',qtdPedida:1,qtdEntregue:0})));
+  const batch=writeBatch(db);
+  batch.set(doc(db,`dados_negocio/pedidos/items/${parentId}`),item(validOrder()));
+  batch.set(doc(db,`dados_negocio/pedido_linhas/items/${lineId}`),item({parentId,codigo:'S',descricao:'D',qtdPedida:1,qtdEntregue:0}));
+  await assertSucceeds(batch.commit());
+  await assertFails(updateDoc(doc(db,`dados_negocio/pedido_linhas/items/${lineId}`), {payload:{parentId:'d_00000000000000000000000000000023',codigo:'S',descricao:'D',qtdPedida:1,qtdEntregue:0},ordem:0,version:2,schemaVersion:1,updatedBy:RECEBIMENTO,updatedAt:serverTimestamp()}));
 });
 
 test('somente Admin gerencia perfil de outra pessoa', async () => {
@@ -88,6 +117,7 @@ test('campos tipados de outras coleções também rejeitam mapas e listas', asyn
 
 test('payloads planos mínimos das doze coleções são aceitos', async () => {
   const db = signed(RECEBIMENTO);
+  await env.withSecurityRulesDisabled(async ctx => {for (const c of ['importacoes','pedidos','recebimentos']) await setDoc(doc(ctx.firestore(),`dados_negocio/${c}/items/${ID}`), item({},RECEBIMENTO));});
   const rows = [
     ['importacoes', {mes:'2026-12',data:'2026-12-01'}],
     ['pedidos', validOrder()],
@@ -138,6 +168,7 @@ test('nenhum campo permitido nas doze coleções aceita objeto ou lista como val
 
 test('linhas filhas exigem IDs de pai opacos e campos planos fechados', async () => {
   const db=signed(RECEBIMENTO);
+  await env.withSecurityRulesDisabled(async ctx => {await setDoc(doc(ctx.firestore(),`dados_negocio/pedidos/items/${ID}`), item(validOrder()));});
   await assertSucceeds(setDoc(doc(db,`dados_negocio/pedido_linhas/items/d_00000000000000000000000000000015`),item({parentId:'d_00000000000000000000000000000001',codigo:'SKU-1',descricao:'Item',qtdPedida:1,qtdEntregue:0})));
   await assertFails(setDoc(doc(db,`dados_negocio/pedido_linhas/items/d_00000000000000000000000000000016`),item({parentId:'PO-1',codigo:'SKU-1',descricao:'Item',qtdPedida:1,qtdEntregue:0})));
   await assertFails(setDoc(doc(db,`dados_negocio/pedido_linhas/items/d_00000000000000000000000000000017`),item({parentId:'d_00000000000000000000000000000001',codigo:'SKU-1',descricao:'Item',qtdPedida:1,qtdEntregue:0,extra:'x'})));

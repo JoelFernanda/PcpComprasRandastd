@@ -11,9 +11,47 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/perfis/$(request.auth.uid)).data.ativo == true;
     }
 
+    function perfilUsuario() {
+      return get(/databases/$(database)/documents/perfis/$(request.auth.uid)).data.perfil;
+    }
+
+    function ePerfil(nome) {
+      return perfilAtivo() && perfilUsuario() == nome;
+    }
+
     function eAdminAtivo() {
-      return perfilAtivo()
-        && get(/databases/$(database)/documents/perfis/$(request.auth.uid)).data.perfil == 'admin';
+      return ePerfil('admin');
+    }
+
+    // Proposta conservadora de acordo com as abas legadas: as dependências
+    // compartilhadas exigem releitura ampla. O acesso de cada aba ainda requer
+    // testes integrais com dados fictícios antes de liberar qualquer ambiente real.
+    function podeEscreverColecao(nome) {
+      return perfilAtivo() && (
+        perfilUsuario() in ['admin', 'recebimento']
+        || (perfilUsuario() == 'compras' && nome in ['pedidos', 'pedido_linhas', 'recebimentos', 'recebimento_linhas', 'fornecedores', 'produtos', 'sla_fornecedor_produto'])
+        || (perfilUsuario() == 'diretoria' && nome in ['pagamentos_status', 'vencimentos_custom'])
+      );
+    }
+
+    function podeExcluirColecao(nome) {
+      return podeEscreverColecao(nome) || (ePerfil('compras') && nome in ['pagamentos_status', 'vencimentos_custom']);
+    }
+
+    function podeEditarRecebimentoFinanceiro(nome) {
+      return nome == 'recebimentos' && ePerfil('diretoria')
+        && request.resource.data.payload.diff(resource.data.payload).affectedKeys().hasOnly(['vencimento1', 'dataEmissao']);
+    }
+
+    function linhaPaiExisteDepois(c, parentId) {
+      return (c == 'importacao_linhas' && existsAfter(/databases/$(database)/documents/dados_negocio/importacoes/items/$(parentId)))
+        || (c == 'pedido_linhas' && existsAfter(/databases/$(database)/documents/dados_negocio/pedidos/items/$(parentId)))
+        || (c == 'recebimento_linhas' && existsAfter(/databases/$(database)/documents/dados_negocio/recebimentos/items/$(parentId)));
+    }
+
+    function linhaPaiCoerente(c, anterior, nova) {
+      return !(c in ['importacao_linhas', 'pedido_linhas', 'recebimento_linhas'])
+        || (anterior.payload.parentId == nova.payload.parentId && linhaPaiExisteDepois(c, nova.payload.parentId));
     }
 
     function perfilValido(d) {
@@ -35,8 +73,8 @@ service cloud.firestore {
     function booleanoOpcional(p, k) { return !(k in p) || p[k] is bool; }
     function textoOuNumeroOpcional(p, k) { return !(k in p) || p[k] is string || p[k] is int || p[k] is float; }
 
-    // CANDIDATA PARCIAL para CI: schemas escalares fechados; payloads com listas seguem incompatíveis.
-    // Não implantar: primeiro normalizar itens em documentos-filhos e revisar todos os dados legados.
+    // Candidata isolada: schemas escalares fechados e linhas em documentos-filhos.
+    // Ainda não aprovada para produção; ver gates registrados no README e nos resultados do Emulator.
     function payloadPermitido(c, p) {
       return p is map && (
         (c == 'pedidos' && p.keys().hasOnly(['numSolicitacao', 'num', 'temPedidoOficial', 'cliente', 'fornecedor', 'gerente', 'solicitante', 'data', 'previsaoEntrega', 'status']) && p.keys().hasAll(['num', 'cliente', 'status']) && textoOpcional(p, 'numSolicitacao', 500) && textoOpcional(p, 'num', 500) && booleanoOpcional(p, 'temPedidoOficial') && textoOpcional(p, 'cliente', 500) && textoOpcional(p, 'fornecedor', 500) && textoOpcional(p, 'gerente', 500) && textoOpcional(p, 'solicitante', 500) && textoOpcional(p, 'data', 500) && textoOpcional(p, 'previsaoEntrega', 500) && textoOpcional(p, 'status', 500))
@@ -81,18 +119,21 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Conforme a decisão de Joel, todo perfil ativo pode ler, criar, corrigir e excluir
-    // qualquer documento de negócio permitido. Controle de versão otimista no cliente.
+    // Leitura ampla para os painéis legados e escrita separada conforme perfil.
+    // Limitação: Rules não garantem eliminação completa de linhas em cascata.
     match /dados_negocio/{colecao}/items/{docId} {
       allow get: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && perfilAtivo();
       allow list: if colecaoPermitida(colecao) && perfilAtivo();
-      allow create: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && perfilAtivo()
+      allow create: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && podeEscreverColecao(colecao)
         && request.resource.data.version == 1
-        && itemValido(request.resource.data) && payloadPermitido(colecao, request.resource.data.payload);
-      allow update: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && perfilAtivo()
+        && itemValido(request.resource.data) && payloadPermitido(colecao, request.resource.data.payload)
+        && (colecao in ['importacao_linhas', 'pedido_linhas', 'recebimento_linhas']
+          ? linhaPaiExisteDepois(colecao, request.resource.data.payload.parentId) : true);
+      allow update: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && (podeEscreverColecao(colecao) || podeEditarRecebimentoFinanceiro(colecao))
         && request.resource.data.version == resource.data.version + 1
-        && itemValido(request.resource.data) && payloadPermitido(colecao, request.resource.data.payload);
-      allow delete: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && perfilAtivo();
+        && itemValido(request.resource.data) && payloadPermitido(colecao, request.resource.data.payload)
+        && linhaPaiCoerente(colecao, resource.data, request.resource.data);
+      allow delete: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && podeExcluirColecao(colecao);
     }
 
     // Qualquer outro caminho continua fechado.
