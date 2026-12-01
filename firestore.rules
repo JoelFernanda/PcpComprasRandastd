@@ -98,7 +98,6 @@ service cloud.firestore {
       return d.keys().hasOnly(['payload', 'ordem', 'version', 'schemaVersion', 'updatedBy', 'updatedAt'])
         && d.keys().hasAll(['payload', 'ordem', 'version', 'schemaVersion', 'updatedBy', 'updatedAt'])
         && d.payload is map
-        && !d.payload.keys().hasAny(['usuarios', 'users', 'senha', 'password', 'chaveMestra', 'apiKey', 'privateKey', 'token', 'credentials', '_syncId', '_syncMeta'])
         && ((d.ordem is int) || (d.ordem is float) || (d.ordem is string && d.ordem.size() <= 160))
         && d.version is int && d.version >= 1
         && d.schemaVersion == 1
