@@ -78,6 +78,14 @@ test('bloqueia campo sensível em objeto dentro de lista', async () => {
   })));
 });
 
+test('campos tipados de outras coleções também rejeitam mapas e listas', async () => {
+  const db = signed(RECEBIMENTO);
+  await assertFails(setDoc(doc(db, `dados_negocio/fornecedores/items/${ID}`), item({nome:{senha:'x'},cnpj:'sintético'})));
+  await assertFails(setDoc(doc(db, `dados_negocio/produtos/items/d_00000000000000000000000000000002`), item({cliente:'C',codigo:'S',descricao:['texto']})));
+  await assertFails(setDoc(doc(db, `dados_negocio/pagamentos_status/items/d_00000000000000000000000000000003`), item({key:'d_00000000000000000000000000000001_p1',value:{pago:true}})));
+  await assertFails(setDoc(doc(db, `dados_negocio/vencimentos_custom/items/d_00000000000000000000000000000004`), item({key:'d_00000000000000000000000000000001_p1',value:['2026-12-01']})));
+});
+
 test('controle otimista só aceita incremento de versão e timestamp do servidor', async () => {
   const db = signed(RECEBIMENTO), ref = doc(db, `dados_negocio/pedidos/items/${ID}`);
   await assertSucceeds(setDoc(ref, item(validOrder())));
@@ -91,7 +99,7 @@ test('consulta simples da coleção de pedidos é avaliada pelas Rules', async (
   await assertSucceeds(getDocs(collection(db, 'dados_negocio/pedidos/items')));
 });
 
-test('DIAGNÓSTICO: rejeita mapa aninhado em campo de texto permitido', async () => {
+test('rejeita mapa aninhado em campo de texto permitido', async () => {
   const db = signed(RECEBIMENTO);
   await assertFails(setDoc(doc(db, `dados_negocio/pedidos/items/${ID}`), item({...validOrder(), fornecedor: {senha: 'sintética'}})));
 });
