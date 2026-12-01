@@ -89,3 +89,13 @@ test('consulta simples da coleção de pedidos é avaliada pelas Rules', async (
   await assertSucceeds(setDoc(doc(db, `dados_negocio/pedidos/items/${ID}`), item({num: 'PO-1'})));
   await assertSucceeds(getDocs(collection(db, 'dados_negocio/pedidos/items')));
 });
+
+test('DIAGNÓSTICO: rejeita mapa aninhado em campo de texto permitido', async () => {
+  const db = signed(RECEBIMENTO);
+  await assertFails(setDoc(doc(db, `dados_negocio/pedidos/items/${ID}`), item({num: 'PO-1', fornecedor: {senha: 'sintética'}})));
+});
+
+test('DIAGNÓSTICO: aplicação atual ainda não consegue gravar pedido completo com itens', async () => {
+  const db = signed(RECEBIMENTO);
+  await assertSucceeds(setDoc(doc(db, `dados_negocio/pedidos/items/${ID}`), item({num:'PO-1', itens:[{codigo:'SKU-1',descricao:'Item',qtdPedida:1,qtdEntregue:0}]})));
+});

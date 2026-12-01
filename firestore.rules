@@ -30,6 +30,23 @@ service cloud.firestore {
         'sla_fornecedor_produto', 'notificacoes', 'pagamentos_status', 'vencimentos_custom'];
     }
 
+    // CANDIDATA PARCIAL para teste isolado: listas de mapas ainda bloqueadas.
+    // Não implantar: app atual usa listas e precisa de refatoração antes do piloto.
+    function payloadPermitido(c, p) {
+      return p is map && (
+        (c == 'pedidos' && p.keys().hasOnly(['numSolicitacao','num','temPedidoOficial','cliente','fornecedor','gerente','solicitante','data','previsaoEntrega','status'])
+          && (!('num' in p) || p.num is string))
+        || (c == 'importacoes' && p.keys().hasOnly(['mes','data']))
+        || (c == 'recebimentos' && p.keys().hasOnly(['id','pedidoSyncId','numPedido','data','dataEmissao','nf','fornecedor','responsavel','volume','avaria','valorFrete','condicaoPagto','vencimento1','intervaloDias','prazoDias','prazoDescricao','valorProdutos','valorICMS','valorIPI','valorNota','qtdTotal','timestamp']))
+        || (c == 'fornecedores' && p.keys().hasOnly(['nome','cnpj','endereco','cep','uf','telefone','slaEntrega']))
+        || (c == 'produtos' && p.keys().hasOnly(['cliente','codigo','descricao','categoria','prazoFabricacao','prazoEntrega','unidade']))
+        || (c == 'sla_fornecedor_produto' && p.keys().hasOnly(['fornecedor','codigo','descricao','prazoFabricacao','prazoEntrega']))
+        || (c == 'notificacoes' && p.keys().hasOnly(['id','tipo','titulo','mensagem','aba','criadoEm']))
+        || (c == 'pagamentos_status' && p.keys().hasOnly(['key','value']))
+        || (c == 'vencimentos_custom' && p.keys().hasOnly(['key','value']))
+      );
+    }
+
     function itemValido(d) {
       return d.keys().hasOnly(['payload', 'ordem', 'version', 'schemaVersion', 'updatedBy', 'updatedAt'])
         && d.keys().hasAll(['payload', 'ordem', 'version', 'schemaVersion', 'updatedBy', 'updatedAt'])
@@ -60,13 +77,14 @@ service cloud.firestore {
     // Conforme a decisão de Joel, todo perfil ativo pode ler, criar, corrigir e excluir
     // qualquer documento de negócio permitido. Controle de versão otimista no cliente.
     match /dados_negocio/{colecao}/items/{docId} {
-      allow read: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && perfilAtivo();
+      allow get: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && perfilAtivo();
+      allow list: if colecaoPermitida(colecao) && perfilAtivo();
       allow create: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && perfilAtivo()
         && request.resource.data.version == 1
-        && itemValido(request.resource.data);
+        && itemValido(request.resource.data) && payloadPermitido(colecao, request.resource.data.payload);
       allow update: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && perfilAtivo()
         && request.resource.data.version == resource.data.version + 1
-        && itemValido(request.resource.data);
+        && itemValido(request.resource.data) && payloadPermitido(colecao, request.resource.data.payload);
       allow delete: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && perfilAtivo();
     }
 
