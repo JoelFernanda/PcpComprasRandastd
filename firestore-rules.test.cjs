@@ -98,11 +98,12 @@ test('lote de 100 documentos: um pedido e 99 linhas sintéticas', async () => {
  assert.equal((await getDocs(collection(db,'dados_negocio/pedido_linhas/items'))).size,99);
 });
 
-test('limitação conhecida: candidata permite exclusão de pai sem excluir linha', async () => {
+test('bloqueio temporário impede excluir pai sem conferir integridade das linhas', async () => {
  const db=signed(RECEBIMENTO), parent='d_00000000000000000000000000000101',line='d_00000000000000000000000000000102';
  await setDoc(doc(db,`dados_negocio/pedidos/items/${parent}`),item(validOrder()));
  await setDoc(doc(db,`dados_negocio/pedido_linhas/items/${line}`),item({parentId:parent,codigo:'S',descricao:'D',qtdPedida:1,qtdEntregue:0}));
- await assertSucceeds(deleteDoc(doc(db,`dados_negocio/pedidos/items/${parent}`)));
+ await assertFails(deleteDoc(doc(db,`dados_negocio/pedidos/items/${parent}`)));
+ assert.equal((await getDoc(doc(db,`dados_negocio/pedidos/items/${parent}`))).exists(),true);
  assert.equal((await getDoc(doc(db,`dados_negocio/pedido_linhas/items/${line}`))).exists(),true);
 });
 

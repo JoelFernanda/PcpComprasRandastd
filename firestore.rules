@@ -35,7 +35,9 @@ service cloud.firestore {
     }
 
     function podeExcluirColecao(nome) {
-      return podeEscreverColecao(nome) || (ePerfil('compras') && nome in ['pagamentos_status', 'vencimentos_custom']);
+      // Exclusão de pais e de parcelas por Compras fica bloqueada até que
+      // a integridade em cascata possa ser garantida no servidor.
+      return !(nome in ['importacoes', 'pedidos', 'recebimentos']) && podeEscreverColecao(nome);
     }
 
     function podeEditarRecebimentoFinanceiro(nome) {
@@ -120,7 +122,8 @@ service cloud.firestore {
     }
 
     // Leitura ampla para os painéis legados e escrita separada conforme perfil.
-    // Limitação: Rules não garantem eliminação completa de linhas em cascata.
+    // Exclusão de documentos-pai bloqueada temporariamente: não há prova
+    // no servidor de que todos os filhos foram removidos em concorrência.
     match /dados_negocio/{colecao}/items/{docId} {
       allow get: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && perfilAtivo();
       allow list: if colecaoPermitida(colecao) && perfilAtivo();
