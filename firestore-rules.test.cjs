@@ -70,6 +70,16 @@ test('perfis preservam Compras em Recebimento e Diretoria em Contas a Pagar', as
   await assertFails(updateDoc(ref,{payload:{nf:'NF-alterada',fornecedor:'F',numPedido:'PO-1',vencimento1:'2026-12-31'},ordem:0,version:3,schemaVersion:1,updatedBy:DIRETORIA,updatedAt:serverTimestamp()}));
 });
 
+test('NF completa é gravável e editável por Compras e Diretoria dentro dos campos permitidos', async () => {
+ const compras=signed(COMPRAS),diretoria=signed(DIRETORIA), id='d_00000000000000000000000000000041';
+ const full={id:'rec-1',pedidoSyncId:ID,numPedido:'PO-1',data:'2026-12-01',dataEmissao:'2026-12-01',nf:'NF-1',fornecedor:'F',responsavel:'R',volume:1,avaria:'Não',valorFrete:0,condicaoPagto:'À Vista',vencimento1:'2026-12-30',intervaloDias:30,prazoDias:0,prazoDescricao:'',valorProdutos:10,valorICMS:0,valorIPI:0,valorNota:10,qtdTotal:1,timestamp:'2026-12-01'};
+ const ref=doc(compras,`dados_negocio/recebimentos/items/${id}`);
+ await assertSucceeds(setDoc(ref,item(full,COMPRAS)));
+ await assertSucceeds(updateDoc(ref,{payload:{...full,responsavel:'R2'},ordem:0,version:2,schemaVersion:1,updatedBy:COMPRAS,updatedAt:serverTimestamp()}));
+ const refDir=doc(diretoria,`dados_negocio/recebimentos/items/${id}`);
+ await assertSucceeds(updateDoc(refDir,{payload:{...full,responsavel:'R2',vencimento1:'2026-12-31'},ordem:0,version:3,schemaVersion:1,updatedBy:DIRETORIA,updatedAt:serverTimestamp()}));
+});
+
 test('criar linha exige pai existente ou criado na mesma transação; não pode trocar de pai', async () => {
   const db=signed(RECEBIMENTO), parentId='d_00000000000000000000000000000021', lineId='d_00000000000000000000000000000022';
   await assertFails(setDoc(doc(db,`dados_negocio/pedido_linhas/items/${lineId}`),item({parentId,codigo:'S',descricao:'D',qtdPedida:1,qtdEntregue:0})));
