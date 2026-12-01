@@ -1,6 +1,7 @@
 name: PCP Rules diagnostic on Firestore Emulator
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - teste-rules-pcp-isolado
