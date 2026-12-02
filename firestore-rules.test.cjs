@@ -105,28 +105,37 @@ test('NF completa é gravável e editável por Compras e Diretoria dentro dos ca
  await assertSucceeds(updateDoc(refDir,{payload:{...full,responsavel:'R2',vencimento1:'2026-12-31'},ordem:0,version:3,schemaVersion:1,updatedBy:DIRETORIA,updatedAt:serverTimestamp()}));
 });
 
-test('diagnóstico: Compras não consegue salvar alteração conjunta de NF e vencimento customizado', async () => {
+test('Compras altera vencimento apenas em coordenação com a primeira parcela da NF', async () => {
  const compras=signed(COMPRAS), diretoria=signed(DIRETORIA);
  const receipt='d_00000000000000000000000000000701', due='d_00000000000000000000000000000702';
  const rp=`dados_negocio/recebimentos/items/${receipt}`, dp=`dados_negocio/vencimentos_custom/items/${due}`;
  const original={nf:'NF-1',fornecedor:'F',numPedido:'P',vencimento1:'2026-12-15'};
  const ref=doc(compras,rp), dueRef=doc(compras,dp);
  await assertSucceeds(setDoc(ref,item(original,COMPRAS)));
- // Controles separados: a NF é editável por Compras, mas a parcela não é gravável.
- const control=doc(compras,'dados_negocio/recebimentos/items/d_00000000000000000000000000000703');
- await assertSucceeds(setDoc(control,item(original,COMPRAS)));
- await assertSucceeds(updateDoc(control,{payload:{...original,vencimento1:'2026-12-25'},ordem:0,version:2,schemaVersion:1,updatedBy:COMPRAS,updatedAt:serverTimestamp()}));
+ // Não libera edição isolada, de outra parcela, nem divergente da nota.
  await assertFails(setDoc(dueRef,item({key:`${receipt}_p1`,value:'2026-12-25'},COMPRAS)));
+ const invalid=writeBatch(compras);
+ invalid.update(ref,{payload:{...original,vencimento1:'2026-12-25'},ordem:0,version:2,schemaVersion:1,updatedBy:COMPRAS,updatedAt:serverTimestamp()});
+ invalid.set(dueRef,item({key:`${receipt}_p1`,value:'2026-12-26'},COMPRAS));
+ await assertFails(invalid.commit());
+ assert.equal((await getDoc(ref)).data().version,1);
+ const p2=writeBatch(compras);
+ p2.update(ref,{payload:{...original,vencimento1:'2026-12-25'},ordem:0,version:2,schemaVersion:1,updatedBy:COMPRAS,updatedAt:serverTimestamp()});
+ p2.set(dueRef,item({key:`${receipt}_p2`,value:'2026-12-25'},COMPRAS));
+ await assertFails(p2.commit());
  const batch=writeBatch(compras);
  batch.update(ref,{payload:{...original,vencimento1:'2026-12-25'},ordem:0,version:2,schemaVersion:1,updatedBy:COMPRAS,updatedAt:serverTimestamp()});
  batch.set(dueRef,item({key:`${receipt}_p1`,value:'2026-12-25'},COMPRAS));
- // Falha documentada de compatibilidade; não é o comportamento final desejado.
- await assertFails(batch.commit());
- const persisted=await getDoc(ref), missing=await getDoc(dueRef);
- assert.equal(persisted.data().version,1);
- assert.equal(persisted.data().payload.vencimento1,'2026-12-15');
- assert.equal(missing.exists(),false);
- await assertSucceeds(setDoc(doc(diretoria,dp),item({key:`${receipt}_p1`,value:'2026-12-25'},DIRETORIA)));
+ await assertSucceeds(batch.commit());
+ assert.equal((await getDoc(ref)).data().payload.vencimento1,'2026-12-25');
+ assert.equal((await getDoc(dueRef)).data().payload.value,'2026-12-25');
+ // Data personalizada existente também pode ser atualizada com a nota.
+ const update=writeBatch(compras);
+ update.update(ref,{payload:{...original,vencimento1:'2026-12-29'},ordem:0,version:3,schemaVersion:1,updatedBy:COMPRAS,updatedAt:serverTimestamp()});
+ update.update(dueRef,{payload:{key:`${receipt}_p1`,value:'2026-12-29'},ordem:0,version:2,schemaVersion:1,updatedBy:COMPRAS,updatedAt:serverTimestamp()});
+ await assertSucceeds(update.commit());
+ await assertFails(updateDoc(dueRef,{payload:{key:`${receipt}_p1`,value:'2026-12-30'},ordem:0,version:3,schemaVersion:1,updatedBy:COMPRAS,updatedAt:serverTimestamp()}));
+ await assertSucceeds(setDoc(doc(diretoria,'dados_negocio/vencimentos_custom/items/d_00000000000000000000000000000704'),item({key:`${receipt}_p2`,value:'2026-12-30'},DIRETORIA)));
 });
 
 test('criar linha exige pai existente ou criado na mesma transação; não pode trocar de pai', async () => {

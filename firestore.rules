@@ -45,6 +45,20 @@ service cloud.firestore {
         && request.resource.data.payload.diff(resource.data.payload).affectedKeys().hasOnly(['vencimento1', 'dataEmissao']);
     }
 
+    // Compatibilidade pontual: Compras pode sincronizar somente a primeira
+    // parcela ao editar a data na mesma nota e na mesma transação.
+    function comprasVencimentoCoordenado(nome) {
+      let p = request.resource.data.payload;
+      let id = p.key.split('_p')[0];
+      let path = /databases/$(database)/documents/dados_negocio/recebimentos/items/$(id);
+      return nome == 'vencimentos_custom' && ePerfil('compras')
+        && p.key is string && p.key.matches('^d_[0-9a-f]{32}_p1$')
+        && exists(path) && existsAfter(path)
+        && getAfter(path).data.version == get(path).data.version + 1
+        && getAfter(path).data.payload.get('vencimento1', '') == p.value
+        && get(path).data.payload.get('vencimento1', '') != p.value;
+    }
+
     function linhaPaiExisteDepois(c, parentId) {
       return (c == 'importacao_linhas' && existsAfter(/databases/$(database)/documents/dados_negocio/importacoes/items/$(parentId)))
         || (c == 'pedido_linhas' && existsAfter(/databases/$(database)/documents/dados_negocio/pedidos/items/$(parentId)))
@@ -127,12 +141,12 @@ service cloud.firestore {
     match /dados_negocio/{colecao}/items/{docId} {
       allow get: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && perfilAtivo();
       allow list: if colecaoPermitida(colecao) && perfilAtivo();
-      allow create: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && podeEscreverColecao(colecao)
+      allow create: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && (podeEscreverColecao(colecao) || comprasVencimentoCoordenado(colecao))
         && request.resource.data.version == 1
         && itemValido(request.resource.data) && payloadPermitido(colecao, request.resource.data.payload)
         && (colecao in ['importacao_linhas', 'pedido_linhas', 'recebimento_linhas']
           ? linhaPaiExisteDepois(colecao, request.resource.data.payload.parentId) : true);
-      allow update: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && (podeEscreverColecao(colecao) || podeEditarRecebimentoFinanceiro(colecao))
+      allow update: if colecaoPermitida(colecao) && docId.matches('^d_[0-9a-f]{32}$') && (podeEscreverColecao(colecao) || podeEditarRecebimentoFinanceiro(colecao) || (comprasVencimentoCoordenado(colecao) && request.resource.data.payload.key == resource.data.payload.key))
         && request.resource.data.version == resource.data.version + 1
         && itemValido(request.resource.data) && payloadPermitido(colecao, request.resource.data.payload)
         && linhaPaiCoerente(colecao, resource.data, request.resource.data);
