@@ -70,10 +70,11 @@ service cloud.firestore {
         'sla_fornecedor_produto', 'notificacoes', 'pagamentos_status', 'vencimentos_custom', 'importacao_linhas', 'pedido_linhas', 'recebimento_linhas'];
     }
 
-    function textoOpcional(p, k, limite) { return !(k in p) || (p[k] is string && p[k].size() <= limite); }
-    function numeroOpcional(p, k) { return !(k in p) || ((p[k] is int || p[k] is float) && p[k] >= 0); }
-    function booleanoOpcional(p, k) { return !(k in p) || p[k] is bool; }
-    function textoOuNumeroOpcional(p, k) { return !(k in p) || p[k] is string || p[k] is int || p[k] is float; }
+    // Ausentes usam valor escalar válido; presente nulo continua inválido.
+    function textoOpcional(p, k, limite) { let v = p.get(k, ''); return v is string && v.size() <= limite; }
+    function numeroOpcional(p, k) { let v = p.get(k, 0); return (v is int || v is float) && v >= 0; }
+    function booleanoOpcional(p, k) { return p.get(k, false) is bool; }
+    function textoOuNumeroOpcional(p, k) { let v = p.get(k, ''); return v is string || v is int || v is float; }
 
     // Candidata isolada: schemas escalares fechados e linhas em documentos-filhos.
     // Ainda não aprovada para produção; ver gates registrados no README e nos resultados do Emulator.
