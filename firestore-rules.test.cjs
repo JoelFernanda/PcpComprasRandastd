@@ -309,6 +309,19 @@ test('nenhum campo permitido nas doze coleções aceita objeto ou lista como val
   }
 });
 
+test('diagnóstico: atualização real de NF existente rejeita tipos inválidos em cada campo', async () => {
+ const db=signed(RECEBIMENTO), id='d_00000000000000000000000000000901';
+ const ref=doc(db,`dados_negocio/recebimentos/items/${id}`);
+ const full={id:'r',pedidoSyncId:ID,numPedido:'P',data:'2026-12-01',dataEmissao:'2026-12-01',nf:'N',fornecedor:'F',responsavel:'R',volume:1,avaria:'Não',valorFrete:0,condicaoPagto:'À Vista',vencimento1:'',intervaloDias:30,prazoDias:0,prazoDescricao:'',valorProdutos:10,valorICMS:0,valorIPI:0,valorNota:10,qtdTotal:1,timestamp:'2026-12-01'};
+ await assertSucceeds(setDoc(ref,item(full)));
+ for(const field of Object.keys(full)) {
+  console.log(`UPDATE_PROBE ${field}`);
+  await assertFails(updateDoc(ref,{payload:{...full,[field]:{injetado:'x'}},ordem:0,version:2,schemaVersion:1,updatedBy:RECEBIMENTO,updatedAt:serverTimestamp()}));
+ }
+ console.log('UPDATE_PROBE controle_valido');
+ await assertSucceeds(updateDoc(ref,{payload:{...full,responsavel:'Alterado'},ordem:0,version:2,schemaVersion:1,updatedBy:RECEBIMENTO,updatedAt:serverTimestamp()}));
+});
+
 test('linhas filhas exigem IDs de pai opacos e campos planos fechados', async () => {
   const db=signed(RECEBIMENTO);
   await env.withSecurityRulesDisabled(async ctx => {await setDoc(doc(ctx.firestore(),`dados_negocio/pedidos/items/${ID}`), item(validOrder()));});
