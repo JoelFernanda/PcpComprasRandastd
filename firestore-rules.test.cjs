@@ -138,6 +138,25 @@ test('Compras altera vencimento apenas em coordenação com a primeira parcela d
  await assertSucceeds(setDoc(doc(diretoria,'dados_negocio/vencimentos_custom/items/d_00000000000000000000000000000704'),item({key:`${receipt}_p2`,value:'2026-12-30'},DIRETORIA)));
 });
 
+test('writer real de Compras atualiza NF e primeira parcela sem escrita parcial em conflito', async () => {
+ const db=signed(COMPRAS), writer=createCompatWriter(db,COMPRAS);
+ const rid='d_00000000000000000000000000000801', did='d_00000000000000000000000000000802';
+ const rec={nf:'N',fornecedor:'F',numPedido:'P',vencimento1:'2026-12-01'};
+ const key=`${rid}_p1`;
+ await writer.saveAtomic([{type:'create',collection:'recebimentos',id:rid,payload:rec,order:0}]);
+ await writer.saveAtomic([
+  {type:'update',collection:'recebimentos',id:rid,payload:{...rec,vencimento1:'2026-12-15'},order:0,expectedVersion:1},
+  {type:'create',collection:'vencimentos_custom',id:did,payload:{key,value:'2026-12-15'},order:0}
+ ]);
+ assert.equal((await getDoc(doc(db,`dados_negocio/recebimentos/items/${rid}`))).data().version,2);
+ assert.equal((await getDoc(doc(db,`dados_negocio/vencimentos_custom/items/${did}`))).data().payload.value,'2026-12-15');
+ await assert.rejects(writer.saveAtomic([
+  {type:'update',collection:'recebimentos',id:rid,payload:{...rec,vencimento1:'2026-12-20'},order:0,expectedVersion:1},
+  {type:'update',collection:'vencimentos_custom',id:did,payload:{key,value:'2026-12-20'},order:0,expectedVersion:1}
+ ]),/Conflito de versão/);
+ assert.equal((await getDoc(doc(db,`dados_negocio/vencimentos_custom/items/${did}`))).data().payload.value,'2026-12-15');
+});
+
 test('criar linha exige pai existente ou criado na mesma transação; não pode trocar de pai', async () => {
   const db=signed(RECEBIMENTO), parentId='d_00000000000000000000000000000021', lineId='d_00000000000000000000000000000022';
   await assertFails(setDoc(doc(db,`dados_negocio/pedido_linhas/items/${lineId}`),item({parentId,codigo:'S',descricao:'D',qtdPedida:1,qtdEntregue:0})));
