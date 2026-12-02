@@ -112,6 +112,11 @@ test('diagnóstico: Compras não consegue salvar alteração conjunta de NF e ve
  const original={nf:'NF-1',fornecedor:'F',numPedido:'P',vencimento1:'2026-12-15'};
  const ref=doc(compras,rp), dueRef=doc(compras,dp);
  await assertSucceeds(setDoc(ref,item(original,COMPRAS)));
+ // Controles separados: a NF é editável por Compras, mas a parcela não é gravável.
+ const control=doc(compras,'dados_negocio/recebimentos/items/d_00000000000000000000000000000703');
+ await assertSucceeds(setDoc(control,item(original,COMPRAS)));
+ await assertSucceeds(updateDoc(control,{payload:{...original,vencimento1:'2026-12-25'},ordem:0,version:2,schemaVersion:1,updatedBy:COMPRAS,updatedAt:serverTimestamp()}));
+ await assertFails(setDoc(dueRef,item({key:`${receipt}_p1`,value:'2026-12-25'},COMPRAS)));
  const batch=writeBatch(compras);
  batch.update(ref,{payload:{...original,vencimento1:'2026-12-25'},ordem:0,version:2,schemaVersion:1,updatedBy:COMPRAS,updatedAt:serverTimestamp()});
  batch.set(dueRef,item({key:`${receipt}_p1`,value:'2026-12-25'},COMPRAS));
