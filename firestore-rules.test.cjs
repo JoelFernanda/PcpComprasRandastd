@@ -105,6 +105,25 @@ test('NF completa é gravável e editável por Compras e Diretoria dentro dos ca
  await assertSucceeds(updateDoc(refDir,{payload:{...full,responsavel:'R2',vencimento1:'2026-12-31'},ordem:0,version:3,schemaVersion:1,updatedBy:DIRETORIA,updatedAt:serverTimestamp()}));
 });
 
+test('diagnóstico: Compras não consegue salvar alteração conjunta de NF e vencimento customizado', async () => {
+ const compras=signed(COMPRAS), diretoria=signed(DIRETORIA);
+ const receipt='d_00000000000000000000000000000701', due='d_00000000000000000000000000000702';
+ const rp=`dados_negocio/recebimentos/items/${receipt}`, dp=`dados_negocio/vencimentos_custom/items/${due}`;
+ const original={nf:'NF-1',fornecedor:'F',numPedido:'P',vencimento1:'2026-12-15'};
+ const ref=doc(compras,rp), dueRef=doc(compras,dp);
+ await assertSucceeds(setDoc(ref,item(original,COMPRAS)));
+ const batch=writeBatch(compras);
+ batch.update(ref,{payload:{...original,vencimento1:'2026-12-25'},ordem:0,version:2,schemaVersion:1,updatedBy:COMPRAS,updatedAt:serverTimestamp()});
+ batch.set(dueRef,item({key:`${receipt}_p1`,value:'2026-12-25'},COMPRAS));
+ // Falha documentada de compatibilidade; não é o comportamento final desejado.
+ await assertFails(batch.commit());
+ const persisted=await getDoc(ref), missing=await getDoc(dueRef);
+ assert.equal(persisted.data().version,1);
+ assert.equal(persisted.data().payload.vencimento1,'2026-12-15');
+ assert.equal(missing.exists(),false);
+ await assertSucceeds(setDoc(doc(diretoria,dp),item({key:`${receipt}_p1`,value:'2026-12-25'},DIRETORIA)));
+});
+
 test('criar linha exige pai existente ou criado na mesma transação; não pode trocar de pai', async () => {
   const db=signed(RECEBIMENTO), parentId='d_00000000000000000000000000000021', lineId='d_00000000000000000000000000000022';
   await assertFails(setDoc(doc(db,`dados_negocio/pedido_linhas/items/${lineId}`),item({parentId,codigo:'S',descricao:'D',qtdPedida:1,qtdEntregue:0})));
