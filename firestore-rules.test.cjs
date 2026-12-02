@@ -247,6 +247,8 @@ test('nenhum campo permitido nas doze coleções aceita objeto ou lista como val
     await assertSucceeds(setDoc(doc(db,`dados_negocio/${collectionName}/items/${baseline}`),item(base)));
     for(const field of Object.keys(base)){
       for(const bad of [{injetado:'x'},['x']]){
+        const kind=Array.isArray(bad)?'list':'map';
+        console.log(`TYPE_PROBE ${collectionName}.${field}=${kind}`);
         const payload={...base,[field]:bad};
         const id=`d_${String(n++).padStart(32,'0')}`;
         await assertFails(setDoc(doc(db,`dados_negocio/${collectionName}/items/${id}`),item(payload)));
