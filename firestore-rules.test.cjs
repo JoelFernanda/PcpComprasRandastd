@@ -25,6 +25,46 @@ function item(payload, uid = RECEBIMENTO, overrides = {}) {
   return {payload, ordem: 0, version: 1, schemaVersion: 1, updatedBy: uid, updatedAt: serverTimestamp(), ...overrides};
 }
 const validOrder = () => ({num:'PO-1', cliente:'CLIENTE', status:'Pendente'});
+const BUSINESS_COLLECTIONS = ['importacoes','pedidos','recebimentos','fornecedores','produtos','sla_fornecedor_produto','notificacoes','pagamentos_status','vencimentos_custom','importacao_linhas','pedido_linhas','recebimento_linhas'];
+const ROLE_UIDS = [['admin',ADMIN],['recebimento',RECEBIMENTO],['compras',COMPRAS],['diretoria',DIRETORIA]];
+const PURCHASE_WRITE = new Set(['pedidos','pedido_linhas','recebimentos','recebimento_linhas','fornecedores','produtos','sla_fornecedor_produto']);
+const FINANCE_WRITE = new Set(['pagamentos_status','vencimentos_custom']);
+const PROTECTED_DELETE = new Set(['importacoes','pedidos','recebimentos','importacao_linhas','pedido_linhas','recebimento_linhas']);
+const ROW_PARENTS = {importacao_linhas:'d_00000000000000000000000000000081',pedido_linhas:'d_00000000000000000000000000000082',recebimento_linhas:'d_00000000000000000000000000000083'};
+function writeAllowed(role, collectionName) {
+  if (role === 'admin' || role === 'recebimento') return true;
+  if (role === 'compras') return PURCHASE_WRITE.has(collectionName);
+  if (role === 'diretoria') return FINANCE_WRITE.has(collectionName);
+  return false;
+}
+function validPayloadFor(collectionName) {
+  const rowParent = ROW_PARENTS[collectionName];
+  const values = {
+    importacoes:{mes:'2026-12',data:'2026-12-01'},
+    pedidos:{num:'PO-MATRIX',cliente:'CLIENTE',status:'Pendente'},
+    recebimentos:{nf:'NF-MATRIX',fornecedor:'Fornecedor',numPedido:'PO-MATRIX',vencimento1:'2026-12-30',dataEmissao:'2026-12-01'},
+    fornecedores:{nome:'Fornecedor',cnpj:'00000000000000'},
+    produtos:{cliente:'C',codigo:'SKU-M',descricao:'Produto'},
+    sla_fornecedor_produto:{fornecedor:'Fornecedor',codigo:'SKU-M'},
+    notificacoes:{id:'N-M',tipo:'info',titulo:'Teste',mensagem:'Sintético'},
+    pagamentos_status:{key:`${ID}_p1`,value:true},
+    vencimentos_custom:{key:`${ID}_p1`,value:'2026-12-30'},
+    importacao_linhas:{parentId:rowParent,cliente:'C',codigo:'SKU-M',descricao:'Linha',saldo:1,saidas:0},
+    pedido_linhas:{parentId:rowParent,codigo:'SKU-M',descricao:'Linha',qtdPedida:1,qtdEntregue:0},
+    recebimento_linhas:{parentId:rowParent,codigo:'SKU-M',qtd:1,vUnit:1,vTotal:1,pIcms:0,vIcms:0,pIpi:0,vIpi:0}
+  };
+  return values[collectionName];
+}
+function matrixDocId(n) { return `d_${String(n).padStart(32,'0')}`; }
+async function seedMatrixParents() {
+  await env.withSecurityRulesDisabled(async ctx => {
+    for (const [child,parent] of Object.entries(ROW_PARENTS)) {
+      const parentCollection = child === 'importacao_linhas' ? 'importacoes' : child === 'pedido_linhas' ? 'pedidos' : 'recebimentos';
+      await setDoc(doc(ctx.firestore(),`dados_negocio/${parentCollection}/items/${parent}`),{payload:{seed:'fixture'},version:1});
+    }
+  });
+}
+
 async function seedProfiles() {
   await env.withSecurityRulesDisabled(async ctx => {
     const db = ctx.firestore();
@@ -255,6 +295,61 @@ test('leitura ampla aceita não concede escrita fora da matriz de perfis', async
   await assertSucceeds(setDoc(doc(signed(DIRETORIA),`dados_negocio/pagamentos_status/items/${paymentId(995)}`),item(payloadPayment,DIRETORIA)));
   await assertSucceeds(setDoc(doc(signed(RECEBIMENTO),`dados_negocio/pagamentos_status/items/${paymentId(996)}`),item(payloadPayment,RECEBIMENTO)));
   await assertFails(setDoc(doc(signed(COMPRAS),`dados_negocio/pagamentos_status/items/${paymentId(997)}`),item(payloadPayment,COMPRAS)));
+});
+
+test('matriz de criação: 4 perfis x 12 coleções', async () => {
+  await seedMatrixParents();
+  let n=1000;
+  for (const [role,uid] of ROLE_UIDS) for (const name of BUSINESS_COLLECTIONS) {
+    const ref=doc(signed(uid),`dados_negocio/${name}/items/${matrixDocId(n++)}`);
+    const allowed=writeAllowed(role,name) && !(role==='compras' && name==='vencimentos_custom');
+    const op=setDoc(ref,item(validPayloadFor(name),uid));
+    if (allowed) await assertSucceeds(op,`${role} cria ${name}`); else await assertFails(op,`${role} não cria ${name}`);
+  }
+});
+
+test('matriz de atualização: 4 perfis x 12 coleções e exceção financeira da NF', async () => {
+  await seedMatrixParents();
+  let n=2000;
+  const fixtures=[];
+  await env.withSecurityRulesDisabled(async ctx=>{
+    for (const [role,uid] of ROLE_UIDS) for (const name of BUSINESS_COLLECTIONS) {
+      const id=matrixDocId(n++), payload=validPayloadFor(name);
+      fixtures.push({role,uid,name,id,payload});
+      await setDoc(doc(ctx.firestore(),`dados_negocio/${name}/items/${id}`),{payload,version:1});
+    }
+  });
+  for (const f of fixtures) {
+    const ref=doc(signed(f.uid),`dados_negocio/${f.name}/items/${f.id}`);
+    let payload={...f.payload};
+    let allowed=writeAllowed(f.role,f.name);
+    if (f.role==='compras' && f.name==='vencimentos_custom') allowed=false; // must be coordinated with the first NF installment
+    if (f.role==='diretoria' && f.name==='recebimentos') {
+      allowed=true; payload={...payload,vencimento1:'2026-12-31'};
+    } else if (allowed && f.name==='recebimentos') {
+      payload={...payload,responsavel:'Atualizado'};
+    }
+    const op=updateDoc(ref,item(payload,f.uid,{version:2}));
+    if (allowed) await assertSucceeds(op,`${f.role} atualiza ${f.name}`); else await assertFails(op,`${f.role} não atualiza ${f.name}`);
+  }
+});
+
+test('matriz de exclusão: pais e linhas seguem bloqueados; demais ações por perfil', async () => {
+  let n=3000;
+  const fixtures=[];
+  await env.withSecurityRulesDisabled(async ctx=>{
+    for (const [role,uid] of ROLE_UIDS) for (const name of BUSINESS_COLLECTIONS) {
+      const id=matrixDocId(n++), payload=validPayloadFor(name);
+      fixtures.push({role,uid,name,id});
+      await setDoc(doc(ctx.firestore(),`dados_negocio/${name}/items/${id}`),{payload,version:1});
+    }
+  });
+  for (const f of fixtures) {
+    const ref=doc(signed(f.uid),`dados_negocio/${f.name}/items/${f.id}`);
+    const allowed=writeAllowed(f.role,f.name) && !PROTECTED_DELETE.has(f.name);
+    const op=deleteDoc(ref);
+    if (allowed) await assertSucceeds(op,`${f.role} exclui ${f.name}`); else await assertFails(op,`${f.role} não exclui ${f.name}`);
+  }
 });
 
 test('bloqueia caminho legado e coleção não autorizada', async () => {
