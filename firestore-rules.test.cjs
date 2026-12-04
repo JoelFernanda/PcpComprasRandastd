@@ -352,6 +352,32 @@ test('matriz de exclusão: pais e linhas seguem bloqueados; demais ações por p
   }
 });
 
+test('exclusão coordenada de pais, linhas e parcelas segue bloqueada e não apaga parcialmente', async () => {
+  const db=signed(ADMIN);
+  const fixtures=[
+    ['importacoes','d_00000000000000000000000000001001',{mes:'2026-12',data:'2026-12-01'}],
+    ['importacao_linhas','d_00000000000000000000000000001002',{parentId:'d_00000000000000000000000000001001',cliente:'C',codigo:'SKU',descricao:'L',saldo:1,saidas:0}],
+    ['pedidos','d_00000000000000000000000000001003',{num:'PO-X',cliente:'C',status:'Pendente'}],
+    ['pedido_linhas','d_00000000000000000000000000001004',{parentId:'d_00000000000000000000000000001003',codigo:'SKU',descricao:'L',qtdPedida:1,qtdEntregue:0}],
+    ['recebimentos','d_00000000000000000000000000001005',{nf:'NF-X',fornecedor:'F',numPedido:'PO-X'}],
+    ['recebimento_linhas','d_00000000000000000000000000001006',{parentId:'d_00000000000000000000000000001005',codigo:'SKU',qtd:1,vUnit:1,vTotal:1,pIcms:0,vIcms:0,pIpi:0,vIpi:0}],
+    ['pagamentos_status','d_00000000000000000000000000001007',{key:'d_00000000000000000000000000001005_p1',value:false}],
+    ['vencimentos_custom','d_00000000000000000000000000001008',{key:'d_00000000000000000000000000001005_p1',value:'2026-12-30'}]
+  ];
+  await env.withSecurityRulesDisabled(async ctx=>{
+    for(const [name,id,payload] of fixtures) await setDoc(doc(ctx.firestore(),`dados_negocio/${name}/items/${id}`),{payload,version:1});
+  });
+  const batch=writeBatch(db);
+  for(const [name,id] of fixtures) batch.delete(doc(db,`dados_negocio/${name}/items/${id}`));
+  await assertFails(batch.commit());
+  await env.withSecurityRulesDisabled(async ctx=>{
+    for(const [name,id] of fixtures) {
+      const snap=await getDoc(doc(ctx.firestore(),`dados_negocio/${name}/items/${id}`));
+      assert.equal(snap.exists(),true,`falha atômica preserva ${name}/${id}`);
+    }
+  });
+});
+
 test('bloqueia caminho legado e coleção não autorizada', async () => {
   const db = signed(RECEBIMENTO);
   await assertFails(getDoc(doc(db, 'pcp_compras_randstad/banco_principal')));
