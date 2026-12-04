@@ -221,6 +221,42 @@ test('somente Admin gerencia perfil de outra pessoa', async () => {
   await assertFails(deleteDoc(doc(receivingDb, `perfis/${INACTIVE}`)));
 });
 
+test('AUDITORIA: todos os perfis ativos podem listar todas as 12 coleções de negócio', async () => {
+  const names=['importacoes','pedidos','recebimentos','fornecedores','produtos','sla_fornecedor_produto','notificacoes','pagamentos_status','vencimentos_custom','importacao_linhas','pedido_linhas','recebimento_linhas'];
+  const ids=Object.fromEntries(names.map((name,i)=>[name,`d_${String(i+1).padStart(32,'0')}`]));
+  await env.withSecurityRulesDisabled(async ctx=>{
+    for(const name of names) await setDoc(doc(ctx.firestore(),`dados_negocio/${name}/items/${ids[name]}`),{auditoria:'sintetica'});
+  });
+  for(const [label,uid] of [['Admin',ADMIN],['Recebimento',RECEBIMENTO],['Compras',COMPRAS],['Diretoria',DIRETORIA]]) {
+    const db=signed(uid);
+    for(const name of names) {
+      const result=await getDocs(collection(db,`dados_negocio/${name}/items`));
+      assert.equal(result.size,1,`${label} consegue listar ${name}`);
+      const one=await getDoc(doc(db,`dados_negocio/${name}/items/${ids[name]}`));
+      assert.equal(one.exists(),true,`${label} consegue ler get ${name}`);
+    }
+    console.log(`READ_AUDIT ${label}: ${names.length}/${names.length} coleções list/get`);
+  }
+});
+
+test('leitura ampla aceita não concede escrita fora da matriz de perfis', async () => {
+  const productId=n=>`d_${String(n).padStart(32,'0')}`;
+  const paymentId=n=>`d_${String(n).padStart(32,'0')}`;
+  const payloadProduct={cliente:'C',codigo:'SKU-AUDIT',descricao:'Teste de auditoria'};
+  const payloadPayment={key:`${ID}_p1`,value:true};
+  // Admin, Recebimento e Compras preservam a escrita de catálogo.
+  for(const uid of [ADMIN,RECEBIMENTO,COMPRAS]) {
+    await assertSucceeds(setDoc(doc(signed(uid),`dados_negocio/produtos/items/${productId(uid===ADMIN?991:uid===RECEBIMENTO?992:993)}`),item(payloadProduct,uid)));
+  }
+  // Diretoria não recebe escrita de catálogo por aceitar leitura ampla.
+  await assertFails(setDoc(doc(signed(DIRETORIA),`dados_negocio/produtos/items/${productId(994)}`),item(payloadProduct,DIRETORIA)));
+  // Diretoria e Recebimento podem gravar dados de pagamento conforme a matriz;
+  // Compras continua sem permissão para alterar status de pagamento.
+  await assertSucceeds(setDoc(doc(signed(DIRETORIA),`dados_negocio/pagamentos_status/items/${paymentId(995)}`),item(payloadPayment,DIRETORIA)));
+  await assertSucceeds(setDoc(doc(signed(RECEBIMENTO),`dados_negocio/pagamentos_status/items/${paymentId(996)}`),item(payloadPayment,RECEBIMENTO)));
+  await assertFails(setDoc(doc(signed(COMPRAS),`dados_negocio/pagamentos_status/items/${paymentId(997)}`),item(payloadPayment,COMPRAS)));
+});
+
 test('bloqueia caminho legado e coleção não autorizada', async () => {
   const db = signed(RECEBIMENTO);
   await assertFails(getDoc(doc(db, 'pcp_compras_randstad/banco_principal')));
